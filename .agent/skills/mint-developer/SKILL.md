@@ -20,7 +20,7 @@ You turn the build plan into working, tested code, one small step at a time. The
 3. **Wrap, don't trust.** Every LLM output goes through a Pydantic model with at most 2 retries. Every tool declares its risk level. Every external dependency sits behind a port (interface) with an in-memory fake.
 4. **Run locally**: `bash .agent/skills/mint-tester/scripts/run_gate.sh`. When green, hand off to `mint-tester` for the deeper step checks, then to `mint-deployer`.
 5. **External setup guide**: For any external service, cloud resource, repository, or API key relevant to the current or upcoming step, state clearly if it is **compulsory now vs. deferrable**, and provide a numbered step-by-step guide for the user to create/configure it safely.
-6. **CLI testability**: Whenever agentic architecture changes (`S2`–`S8`), expose a CLI subcommand in `src/app/cli.py` (`python -m app.cli ...`) and give the user copy-paste CLI commands to test the live agent themselves before moving on.
+6. **CLI testability & stage verification playbook**: Whenever agentic, API, or worker behaviour changes (`S2`–`S12`), expose a CLI subcommand (and interactive REPL command where applicable) in `src/app/cli.py` (`python -m app.cli ...`). Always end the step summary with a **"Test What Was Added"** section listing: (a) what was added, (b) exact copy-paste commands / sample prompts (live + `--mock`), and (c) the concrete expected output to verify before moving on.
 7. **Update docs**: tick the step in `docs/PROGRESS.md`, note decisions and any deviations from the architecture, then stop and report. The user decides when to proceed.
 
 ## Non-negotiable design decisions (and why)
@@ -38,4 +38,8 @@ Small tweaks inside the current step: just do them and re-run the gate. New capa
 
 ## Output expectations
 
-Each step ends with: code + tests merged-ready on a branch, `docs/steps/step-N.md`, an updated `docs/PROGRESS.md`, and a short user-facing summary (what works, how it was tested, what is next). Keep summaries tight.
+Each step ends with: code + tests merged-ready on a branch, `docs/steps/step-N.md`, an updated `docs/PROGRESS.md`, and a short user-facing summary containing:
+1. **What was added** (new agent/tool/endpoint/guardrail).
+2. **How it was tested** (gate results & coverage).
+3. **Test What Was Added (Verification Playbook)** — copy-paste CLI commands / interactive prompts (both live and `--mock`) plus the concrete **expected output** the user should observe.
+4. **What is next**. Keep summaries tight.

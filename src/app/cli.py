@@ -10,13 +10,17 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app.adapters.fakes.llm import MockAgentLLM
 from app.adapters.llm.groq_adapter import (
     GroqAdapter,
+    GroqAdapterError,
     MissingAPIKeyError,
     RateLimitExceededError,
 )
 from app.agents.job_finder.graph import run_job_finder
 from app.agents.job_finder.schemas import JobIngestRequest, JobSpec, RemotePolicy, SeniorityLevel
+from app.agents.networker.graph import run_networker
+from app.agents.networker.schemas import NetworkerRequest
 from app.agents.resume.graph import create_initial_resume, refine_resume
 from app.core.container import StorageContainer, build_in_memory_storage
 from app.core.seed import seed_user_data
@@ -82,6 +86,10 @@ async def _run_prompt(
     except (RateLimitExceededError, MissingAPIKeyError) as exc:
         print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
         return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
     print(f"\n[Response]\n{reply}\n")
     return 0
 
@@ -99,6 +107,10 @@ async def _run_extract(
         parsed = await llm.complete_structured(text, CLIJobPreview, role=role, retries=2)
     except (RateLimitExceededError, MissingAPIKeyError) as exc:
         print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
         return 2
     print("\n[Validated Pydantic JSON Output]")
     print(json.dumps(parsed.model_dump(), indent=2))
@@ -142,6 +154,10 @@ async def _run_job_finder_cli(
         )
     except (RateLimitExceededError, MissingAPIKeyError) as exc:
         print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
         return 2
 
     print(f"[Status]           {result.status.value}")
@@ -215,7 +231,69 @@ async def _run_resume_cli(
     except (RateLimitExceededError, MissingAPIKeyError) as exc:
         print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
         return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
     print()
+    return 0
+
+
+async def _run_networker_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    target: str,
+    *,
+    user_id: str = "cli-user",
+    company: str = "Acme AI",
+    top_n: int = 4,
+) -> int:
+    """Run S5 Networker Agent to discover, rank, and deduplicate relevant contacts."""
+    spec = JobSpec(
+        title=target[:80],
+        company=company,
+        location="Remote",
+        remote_policy=RemotePolicy.REMOTE,
+        seniority=SeniorityLevel.SENIOR,
+        required_skills=["Python", "FastAPI", "LangGraph", "Docker"],
+        responsibilities=[f"Engineering role for {target}"],
+        source_url="https://cli.local/job",
+        is_job_posting=True,
+    )
+    print(f"\n=== S5 Networker Agent (Company: {spec.company} | Role: {spec.title}) ===")
+    try:
+        contact_list = await run_networker(
+            NetworkerRequest(
+                user_id=user_id,
+                job_spec=spec,
+                top_n=top_n,
+            ),
+            llm=llm,
+            storage=storage,
+        )
+        print(f"[Search Query]     {contact_list.search_query_used}")
+        print(
+            f"[Total Discovered] {contact_list.total_found} "
+            f"(Uncontacted: {contact_list.uncontacted_count})"
+        )
+        print("\n[Ranked Contacts]")
+        for idx, c in enumerate(contact_list.contacts, start=1):
+            status = "ALREADY CONTACTED" if c.previously_contacted else "READY FOR OUTREACH"
+            print(
+                f"  {idx}. {c.name} ({c.contact_role.value.upper()}) — "
+                f"Score: {c.relevance_score:.1f}% [{status}]"
+            )
+            print(f"     Title:   {c.role_title}")
+            print(f"     URL:     {c.profile_url}")
+            print(f"     Reason:  {c.relevance_reason}")
+            print()
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -313,6 +391,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional BYOK Groq API key override for this command.",
     )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("roles", help="Show AgentRole -> Groq model routing table.")
@@ -353,6 +436,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="cli-user",
         help="User ID to score and deduplicate against.",
     )
+    jf_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
 
     res_p = sub.add_parser(
         "resume",
@@ -365,6 +455,45 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional conversational refinement message to apply on top of v1.",
     )
     res_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    res_p.add_argument(
+        "--resume-file",
+        default=None,
+        help="Path to resume docx to seed before customizing.",
+    )
+    res_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    seed_p = sub.add_parser(
+        "seed-resume",
+        help="Parse and seed a DOCX resume into the profile and vector store.",
+    )
+    seed_p.add_argument(
+        "--file",
+        default="Tanishka_Nagawade_Resume_Updated.docx",
+        help="Path to the resume DOCX file.",
+    )
+    seed_p.add_argument("--user-id", default="tanishka", help="Target user ID.")
+
+    net_p = sub.add_parser(
+        "networker",
+        help="Run the S5 Networker Agent to discover and rank recruiters/hiring managers.",
+    )
+    net_p.add_argument("target", help="Job title or target focus area.")
+    net_p.add_argument("--company", default="Acme AI", help="Company name to search contacts at.")
+    net_p.add_argument("--top-n", type=int, default=4, help="Number of contacts to return.")
+    net_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    net_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
 
     inter_p = sub.add_parser("interactive", help="Start an interactive REPL session.")
     inter_p.add_argument(
@@ -394,13 +523,52 @@ async def async_main(
         _print_shield(args.text)
         return 0
 
-    llm: LLMClient = llm_override or _build_default_llm(args.api_key)
+    llm: LLMClient
+    if getattr(args, "mock", False) or getattr(args, "sub_mock", False):
+        llm = MockAgentLLM()
+    else:
+        llm = llm_override or _build_default_llm(args.api_key)
     storage = storage_override or build_in_memory_storage()
+
+    if args.command == "seed-resume":
+        target_file = Path(args.file)
+        if not target_file.is_file():
+            print(f"Error: file not found: {args.file}", file=sys.stderr)
+            return 1
+        uri = await seed_user_data(
+            user_id=args.user_id,
+            profile_repo=storage.profile_repo,
+            blob_store=storage.blob_store,
+            vector_store=storage.vector_store,
+            resume_path=target_file,
+        )
+        profile = await storage.profile_repo.get(args.user_id)
+        chunks = await storage.vector_store.search(args.user_id, "AI Python Agentic", top_k=20)
+        print("\n[Seeded Core Resume Successfully]")
+        print(f"User ID:        {args.user_id}")
+        print(f"Candidate Name: {profile.full_name if profile else 'Unknown'}")
+        print(f"Email:          {profile.email if profile else 'Unknown'}")
+        print(f"Phone:          {profile.phone if profile else 'Unknown'}")
+        print(f"Location:       {profile.location if profile else 'Unknown'}")
+        print(f"Master Blob:    {uri}")
+        print(f"Total Chunks:   {len(chunks)}\n")
+        return 0
+
+    active_user_id = getattr(args, "user_id", "cli-user")
+    cli_resume_path = getattr(args, "resume_file", None)
+    settings = get_settings()
+    if cli_resume_path is None and (
+        active_user_id == "tanishka"
+        or (Path(settings.core_resume_path).is_file() and active_user_id != "cli-user")
+    ):
+        cli_resume_path = settings.core_resume_path
+
     await seed_user_data(
-        user_id="cli-user",
+        user_id=active_user_id,
         profile_repo=storage.profile_repo,
         blob_store=storage.blob_store,
         vector_store=storage.vector_store,
+        resume_path=cli_resume_path,
     )
 
     if args.command == "job-finder":
@@ -413,6 +581,16 @@ async def async_main(
             args.job_text,
             user_id=args.user_id,
             refine_message=args.refine,
+        )
+
+    if args.command == "networker":
+        return await _run_networker_cli(
+            llm,
+            storage,
+            args.target,
+            user_id=args.user_id,
+            company=args.company,
+            top_n=args.top_n,
         )
 
     role = AgentRole(args.role)

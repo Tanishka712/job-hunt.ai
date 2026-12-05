@@ -1,5 +1,6 @@
 """Unit tests for S3 Job Finder Agent, HTML Cleaner, Match Scorer, Global Cache, and API."""
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,9 @@ from app.ports.storage import ApplicationStatus
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "jobs"
 
 
-def _make_fixture_fetcher(html_text: str, *, robots_txt: str = "User-agent: *\nAllow: /\n"):
+def _make_fixture_fetcher(
+    html_text: str, *, robots_txt: str = "User-agent: *\nAllow: /\n"
+) -> Callable[[str], Awaitable[HttpResponseData]]:
     async def fetcher(url: str) -> HttpResponseData:
         if url.endswith("/robots.txt"):
             return HttpResponseData(status_code=200, text=robots_txt, url=url)

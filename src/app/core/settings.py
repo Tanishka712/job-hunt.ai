@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     environment: str = "local"
     groq_api_key: str = ""
     groq_api_keys: str = ""
+    core_resume_path: str = "Tanishka_Nagawade_Resume_Updated.docx"
+    default_user_id: str = "tanishka"
 
     def active_groq_api_key(self) -> str:
         """Return the configured default Groq API key."""

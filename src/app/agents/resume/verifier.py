@@ -6,7 +6,7 @@ from app.agents.resume.schemas import ResumeDraftContent, ResumeVerifierReport
 from app.guardrails.pii_shield import contains_secret
 from app.ports.storage import CVChunk
 
-_NUMBER_CLAIM_RE = re.compile(r"\b\d+(?:\.\d+)?(?:%|x|k|m|b|\+)\b", re.IGNORECASE)
+_NUMBER_CLAIM_RE = re.compile(r"\b\d+(?:[.,]\d+)?(?:%|x|k|m|b|\+)(?!\w)", re.IGNORECASE)
 _NEVER_MENTION_RE = re.compile(
     r"(?:never\s+mention|do\s+not\s+mention|don't\s+mention|exclude|avoid\s+mentioning)\s+([a-z0-9+#.\-_]+)",
     re.IGNORECASE,

@@ -1,5 +1,7 @@
 """Idempotent master data seeding for ProfileRepo, BlobStore, and VectorStore."""
 
+from pathlib import Path
+
 from pydantic import BaseModel, Field
 
 from app.ports.storage import BlobStore, CVChunk, ProfileRepo, UserProfile, VectorStore
@@ -43,8 +45,17 @@ async def seed_user_data(
     profile_repo: ProfileRepo,
     blob_store: BlobStore,
     vector_store: VectorStore,
+    resume_path: Path | str | None = None,
 ) -> str:
-    """Seed default developer profile and CV chunks for `user_id` (used by CLI and tests)."""
+    """Seed developer profile and CV chunks for `user_id` from core resume docx or default seed."""
+    if resume_path is not None:
+        candidate_path = Path(resume_path)
+        if candidate_path.is_file():
+            from app.core.resume_parser import parse_docx_resume
+
+            seed_input = parse_docx_resume(candidate_path, user_id=user_id)
+            return await seed_master_data(seed_input, profile_repo, blob_store, vector_store)
+
     default_seed = MasterSeedInput(
         profile=UserProfile(
             user_id=user_id,
@@ -100,3 +111,21 @@ async def seed_user_data(
         ],
     )
     return await seed_master_data(default_seed, profile_repo, blob_store, vector_store)
+
+
+async def seed_core_resume(
+    *,
+    user_id: str = "tanishka",
+    profile_repo: ProfileRepo,
+    blob_store: BlobStore,
+    vector_store: VectorStore,
+    resume_path: Path | str = "Tanishka_Nagawade_Resume_Updated.docx",
+) -> str:
+    """Explicitly seed the user's core resume from DOCX."""
+    return await seed_user_data(
+        user_id=user_id,
+        profile_repo=profile_repo,
+        blob_store=blob_store,
+        vector_store=vector_store,
+        resume_path=resume_path,
+    )
