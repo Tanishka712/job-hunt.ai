@@ -3,6 +3,8 @@
 from fastapi import FastAPI
 
 from app.adapters.llm.groq_adapter import GroqAdapter
+from app.api.company_research import router as company_research_router
+from app.api.email import router as email_router
 from app.api.jobs import router as jobs_router
 from app.api.networker import router as networker_router
 from app.api.resume import router as resume_router
@@ -39,6 +41,8 @@ def create_app(
     application.include_router(jobs_router)
     application.include_router(resume_router)
     application.include_router(networker_router)
+    application.include_router(company_research_router)
+    application.include_router(email_router)
     return application
 
 

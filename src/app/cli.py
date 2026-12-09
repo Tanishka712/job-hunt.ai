@@ -17,6 +17,10 @@ from app.adapters.llm.groq_adapter import (
     MissingAPIKeyError,
     RateLimitExceededError,
 )
+from app.agents.company_research.graph import run_company_research
+from app.agents.company_research.schemas import CompanyResearchRequest
+from app.agents.email.graph import create_initial_email, refine_email
+from app.agents.email.schemas import EmailHandoff
 from app.agents.job_finder.graph import run_job_finder
 from app.agents.job_finder.schemas import JobIngestRequest, JobSpec, RemotePolicy, SeniorityLevel
 from app.agents.networker.graph import run_networker
@@ -297,6 +301,176 @@ async def _run_networker_cli(
     return 0
 
 
+async def _run_company_research_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    company: str,
+    *,
+    role_context: str = "",
+    force_refresh: bool = False,
+) -> int:
+    """Run S6 Company Research Agent to generate a source-grounded CompanyBrief."""
+    print(f"\n=== S6 Company Research Agent (Company: {company}) ===")
+    try:
+        brief = await run_company_research(
+            CompanyResearchRequest(
+                company=company,
+                role_context=role_context,
+                force_refresh=force_refresh,
+            ),
+            llm=llm,
+            storage=storage,
+        )
+        print(f"[Status]           {brief.status.value}")
+        print(f"[Normalized Key]   {brief.normalized_company}")
+        if brief.role_context:
+            print(f"[Role Context]     {brief.role_context}")
+        print(f"[7-Day Cache Hit]  {brief.from_cache}")
+        print(f"[Verifier Passed]  {brief.verifier_report.passed}")
+        print(f"[Summary]          {brief.summary}")
+
+        print("\n[Company Profile & Compensation]")
+        if brief.company_size:
+            print(f"  - Company Size:     {brief.company_size.claim}")
+            print(f"    Source:           {brief.company_size.source_url}")
+        else:
+            print("  - Company Size:     (not found in public sources)")
+        if brief.turnover:
+            print(f"  - Annual Turnover:  {brief.turnover.claim}")
+            print(f"    Source:           {brief.turnover.source_url}")
+        else:
+            print("  - Annual Turnover:  (not found in public sources)")
+        role_lbl = brief.role_context or "Searched Role"
+        if brief.average_fresher_package:
+            print(f"  - Fresher Package ({role_lbl}): {brief.average_fresher_package.claim}")
+            print(f"    Source:           {brief.average_fresher_package.source_url}")
+        else:
+            print(f"  - Fresher Package ({role_lbl}): (not found in public sources)")
+
+        print("\n[Tech Stack]")
+        if brief.tech_stack:
+            for item in brief.tech_stack:
+                print(f"  - {item.claim}")
+                print(f"    Source: {item.source_url}")
+        else:
+            print("  (none)")
+
+        print("\n[Recent News]")
+        if brief.recent_news:
+            for item in brief.recent_news:
+                print(f"  - {item.claim}")
+                print(f"    Source: {item.source_url}")
+        else:
+            print("  (none)")
+
+        print("\n[Culture Notes]")
+        if brief.culture_notes:
+            for item in brief.culture_notes:
+                print(f"  - {item.claim}")
+                print(f"    Source: {item.source_url}")
+        else:
+            print("  (none)")
+
+        print(f"\n[Grounded Sources] {len(brief.source_urls)}")
+        for url in brief.source_urls:
+            print(f"  * {url}")
+        print()
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    return 0
+
+
+async def _run_email_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    contact_name: str,
+    *,
+    company: str = "Knorr-Bremse",
+    role: str = "Agentic AI Platform Engineer",
+    contact_role: str = "hiring_manager",
+    user_id: str = "cli-user",
+    job_id: str = "job-cli",
+    refine_message: str | None = None,
+) -> int:
+    """Run S7 Email Customizer Agent to draft v1 (and optionally refine)."""
+    profile = await storage.profile_repo.get(user_id)
+    sender_name = profile.full_name if profile else "MINT Candidate"
+    chunks = await storage.vector_store.search(user_id, f"{role} Python FastAPI LangGraph", top_k=3)
+    highlights = [c.content[:180] for c in chunks] or [
+        "Built stateful multi-agent workflows with Python, FastAPI, and LangGraph."
+    ]
+    contact_id = f"{contact_name.lower().replace(' ', '')}:{company.lower().replace(' ', '')}"
+    handoff = EmailHandoff(
+        job_id=job_id,
+        job_title=role,
+        company=company,
+        contact_id=contact_id,
+        contact_name=contact_name,
+        contact_role_title=contact_role.replace("_", " ").title(),
+        contact_role=contact_role,
+        resume_summary=highlights[0],
+        resume_highlights=highlights,
+        company_brief_summary=(
+            f"{company} builds cloud-native AI and engineering systems with Python and LangGraph."
+        ),
+        company_highlights=[
+            f"{company} uses Python, FastAPI, LangGraph, and Docker in production."
+        ],
+        sender_name=sender_name,
+    )
+
+    print(f"\n=== S7 Email Customizer Agent (Session: email:{user_id}:{job_id}:{contact_id}) ===")
+    try:
+        draft = await create_initial_email(
+            user_id=user_id,
+            handoff=handoff,
+            llm=llm,
+            storage=storage,
+        )
+        print(f"[Version]          v{draft.version}")
+        print(f"[Template Used]    {draft.template_id_used}")
+        print(f"[Word Count]       {draft.verifier_report.word_count} / 149 max")
+        print(f"[Verifier Passed]  {draft.verifier_report.passed} (Escalated: {draft.escalated})")
+        print(f"[Subject]          {draft.subject}")
+        print(f"\n[Email Body]\n{draft.body}")
+        if draft.verifier_report.violations:
+            print(f"\n[Violations]       {draft.verifier_report.violations}")
+
+        if refine_message and draft.version >= 1:
+            print(f"\n--- Refining Email: '{refine_message}' ---")
+            res = await refine_email(
+                user_id=user_id,
+                job_id=job_id,
+                contact_id=contact_id,
+                message=refine_message,
+                llm=llm,
+                storage=storage,
+            )
+            print(f"[Intent]           {res.intent.value}")
+            print(f"[Active Version]   v{res.current_version}")
+            print(f"[Reply]            {res.reply}")
+            if res.diff_text:
+                print(f"\n[Diff]\n{res.diff_text}")
+            elif res.draft:
+                print(f"[Word Count]       {res.draft.verifier_report.word_count} / 149 max")
+                print(f"[Subject]          {res.draft.subject}")
+                print(f"\n[Updated Body]\n{res.draft.body}")
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    print()
+    return 0
+
+
 async def _run_interactive(
     llm: LLMClient,
     storage: StorageContainer,
@@ -313,7 +487,12 @@ async def _run_interactive(
     print("  /job <url|file|text>    Run S3 Job Finder (scrape + JobSpec + CV score + dedupe)")
     print("  /resume <job_text>      Run S4 Resume Customizer (draft v1 from CV chunks + PDF)")
     print("  /resume-refine <msg>    Refine active S4 Resume (edit / question / revert / compare)")
+    print("  /networker <co> | <role> Run S5 Networker (discover + rank + dedupe contacts)")
+    print("  /research <co> | <role> Run S6 Company Research (size, turnover, fresher pkg, stack)")
+    print("  /email <name> | <co> | <role> Run S7 Email Customizer (draft v1, <150 words, CTA)")
+    print("  /email-refine <msg>     Refine active S7 Email (edit / question / revert / compare)")
     print("  /quit                   Exit interactive session")
+    active_email_contact_id = "alexchen:knorr-bremse"
     print(f"\nActive role: {current_role.value} ({ROLE_MODEL_ROUTES[current_role].primary})")
     print(f"System prompt: {get_role_system_prompt(current_role)}")
 
@@ -375,6 +554,52 @@ async def _run_interactive(
                 print(f"\n{res.diff_text}\n")
             elif res.artifact:
                 print(json.dumps(res.artifact.draft.model_dump(mode="json"), indent=2))
+            continue
+        if line.startswith("/networker "):
+            raw_arg = line.split(" ", 1)[1].strip()
+            if "|" in raw_arg:
+                comp_part, role_part = [p.strip() for p in raw_arg.split("|", 1)]
+            else:
+                comp_part, role_part = raw_arg, "Senior AI Engineer"
+            await _run_networker_cli(llm, storage, role_part, company=comp_part)
+            continue
+        if line.startswith("/research "):
+            raw_arg = line.split(" ", 1)[1].strip()
+            if "|" in raw_arg:
+                comp_part, role_part = [p.strip() for p in raw_arg.split("|", 1)]
+            else:
+                comp_part, role_part = raw_arg, ""
+            await _run_company_research_cli(llm, storage, comp_part, role_context=role_part)
+            continue
+        if line.startswith("/email "):
+            parts = [p.strip() for p in line.split(" ", 1)[1].split("|")]
+            c_name = parts[0] if parts and parts[0] else "Alex Chen"
+            c_comp = parts[1] if len(parts) > 1 and parts[1] else "Knorr-Bremse"
+            c_role = parts[2] if len(parts) > 2 and parts[2] else "Agentic AI Platform Engineer"
+            active_email_contact_id = (
+                f"{c_name.lower().replace(' ', '')}:{c_comp.lower().replace(' ', '')}"
+            )
+            await _run_email_cli(llm, storage, c_name, company=c_comp, role=c_role)
+            continue
+        if line.startswith("/email-refine "):
+            msg = line.split(" ", 1)[1]
+            res_email = await refine_email(
+                user_id="cli-user",
+                job_id="job-cli",
+                contact_id=active_email_contact_id,
+                message=msg,
+                llm=llm,
+                storage=storage,
+            )
+            print(
+                f"\n[Intent: {res_email.intent.value} | "
+                f"Active Version: v{res_email.current_version}]"
+            )
+            print(res_email.reply)
+            if res_email.diff_text:
+                print(f"\n{res_email.diff_text}\n")
+            elif res_email.draft:
+                print(f"Subject: {res_email.draft.subject}\n\n{res_email.draft.body}\n")
             continue
 
         await _run_prompt(llm, line, current_role)
@@ -495,6 +720,61 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run offline in mock mode without calling live Groq APIs.",
     )
 
+    res_co_p = sub.add_parser(
+        "research",
+        help="Run the S6 Company Research Agent to generate a source-grounded CompanyBrief.",
+    )
+    res_co_p.add_argument("company", help="Target company name to research.")
+    res_co_p.add_argument(
+        "--role-context",
+        default="",
+        help="Optional target role context to focus engineering research.",
+    )
+    res_co_p.add_argument(
+        "--force-refresh",
+        action="store_true",
+        default=False,
+        help="Bypass the 7-day cross-user CompanyBrief cache.",
+    )
+    res_co_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    email_p = sub.add_parser(
+        "email",
+        help="Run the S7 Email Customizer Agent to draft and refine an outreach email.",
+    )
+    email_p.add_argument("contact_name", help="Target recipient full name (e.g. 'Alex Chen').")
+    email_p.add_argument("--company", default="Knorr-Bremse", help="Target company name.")
+    email_p.add_argument(
+        "--role",
+        default="Agentic AI Platform Engineer",
+        help="Target job title.",
+    )
+    email_p.add_argument(
+        "--contact-role",
+        default="hiring_manager",
+        choices=["hiring_manager", "recruiter", "team_lead", "peer"],
+        help="Recipient role category for outreach template matching.",
+    )
+    email_p.add_argument(
+        "--refine",
+        default=None,
+        help="Optional conversational refinement message to apply on top of v1.",
+    )
+    email_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    email_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
     inter_p = sub.add_parser("interactive", help="Start an interactive REPL session.")
     inter_p.add_argument(
         "--role",
@@ -591,6 +871,27 @@ async def async_main(
             user_id=args.user_id,
             company=args.company,
             top_n=args.top_n,
+        )
+
+    if args.command == "research":
+        return await _run_company_research_cli(
+            llm,
+            storage,
+            args.company,
+            role_context=args.role_context,
+            force_refresh=args.force_refresh,
+        )
+
+    if args.command == "email":
+        return await _run_email_cli(
+            llm,
+            storage,
+            args.contact_name,
+            company=args.company,
+            role=args.role,
+            contact_role=args.contact_role,
+            user_id=args.user_id,
+            refine_message=args.refine,
         )
 
     role = AgentRole(args.role)

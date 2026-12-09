@@ -110,22 +110,42 @@ class MockAgentLLM:
             )
         )
 
-        # 1. IntentClassification
+        # 1. IntentClassification (Resume S4 & Email S7)
         if '"intent"' in prompt and '"pinned_instruction_to_add"' in prompt:
+            user_msg_m = re.search(r'User message:\s*"([^"]+)"', prompt)
+            user_msg = user_msg_m.group(1) if user_msg_m else prompt
+            lower_msg = user_msg.lower()
+            intent = "edit"
+            target_v: int | None = None
+            compare_from: int | None = None
+            if "revert" in lower_msg:
+                intent = "revert"
+                vm = re.search(r"\bv?(\d+)\b", lower_msg)
+                target_v = int(vm.group(1)) if vm else 1
+            elif "compare" in lower_msg or "diff" in lower_msg:
+                intent = "compare"
+                nums = [int(n) for n in re.findall(r"\bv?(\d+)\b", lower_msg)]
+                if len(nums) >= 2:
+                    compare_from, target_v = nums[0], nums[1]
+            elif lower_msg.strip().endswith("?") or lower_msg.startswith(
+                ("how ", "what ", "why ", "which ")
+            ):
+                intent = "question"
+
             pinned = None
             m = re.search(
                 r"(?:never\s+mention|do\s+not\s+mention|don't\s+mention)\s+([a-zA-Z0-9_\-]+)",
-                prompt,
+                user_msg,
                 re.IGNORECASE,
             )
             if m:
                 pinned = m.group(0)
             return json.dumps(
                 {
-                    "intent": "edit",
+                    "intent": intent,
                     "pinned_instruction_to_add": pinned,
-                    "target_version": None,
-                    "compare_from_version": None,
+                    "target_version": target_v,
+                    "compare_from_version": compare_from,
                 }
             )
 
@@ -234,6 +254,103 @@ class MockAgentLLM:
                     }
                 ]
             return json.dumps({"ranked_contacts": ranked_items})
+
+        # 5. CompanyBriefDraft (S6 Company Research)
+        if "RETRIEVED WEB SEARCH SNIPPETS" in prompt or (
+            '"tech_stack"' in prompt and '"recent_news"' in prompt and '"culture_notes"' in prompt
+        ):
+            company_match = re.search(r"Target Company:\s*([^\n]+)", prompt)
+            company_name = company_match.group(1).strip() if company_match else "Target Company"
+            snip_pattern = (
+                r"Category:\s*([^\n]+)\n"
+                r"- Title:\s*([^\n]+)\n"
+                r"- URL:\s*([^\n]+)\n"
+                r"- Snippet:\s*([^\n]+)"
+            )
+            tech_claims: list[dict[str, str]] = []
+            news_claims: list[dict[str, str]] = []
+            culture_claims: list[dict[str, str]] = []
+            company_size_claim: dict[str, str] | None = None
+            turnover_claim: dict[str, str] | None = None
+            fresher_pkg_claim: dict[str, str] | None = None
+
+            for category, _title, url, snippet in re.findall(snip_pattern, prompt):
+                cat = category.strip().lower()
+                clean_snip = snippet.strip()
+                clean_url = url.strip()
+                item = {"claim": clean_snip, "source_url": clean_url}
+                if "tech" in cat:
+                    tech_claims.append(item)
+                elif "news" in cat:
+                    news_claims.append(item)
+                elif "culture" in cat:
+                    culture_claims.append(item)
+                elif "profile" in cat or "size" in cat or "turnover" in cat:
+                    size_m = re.search(r"Company size:\s*([^.]+)", clean_snip, re.IGNORECASE)
+                    turn_m = re.search(
+                        r"(?:Annual\s+)?(?:turnover|revenue):\s*([^.]+)",
+                        clean_snip,
+                        re.IGNORECASE,
+                    )
+                    company_size_claim = {
+                        "claim": size_m.group(1).strip() if size_m else clean_snip,
+                        "source_url": clean_url,
+                    }
+                    turnover_claim = {
+                        "claim": turn_m.group(1).strip() if turn_m else clean_snip,
+                        "source_url": clean_url,
+                    }
+                elif "comp" in cat or "salary" in cat or "package" in cat:
+                    fresher_pkg_claim = item
+                else:
+                    tech_claims.append(item)
+
+            return json.dumps(
+                {
+                    "summary": (
+                        f"{company_name} company brief synthesized strictly from "
+                        "retrieved public web sources."
+                    ),
+                    "company_size": company_size_claim,
+                    "turnover": turnover_claim,
+                    "average_fresher_package": fresher_pkg_claim,
+                    "tech_stack": tech_claims,
+                    "recent_news": news_claims,
+                    "culture_notes": culture_claims,
+                }
+            )
+
+        # 6. EmailDraftContent (S7 Email Customizer)
+        if '"subject"' in prompt and '"body"' in prompt:
+            rec_m = re.search(r"Recipient:\s*([^\n(]+)", prompt)
+            if not rec_m:
+                rec_m = re.search(r"RECIPIENT:\s*([^\n(]+)", prompt)
+            comp_m = re.search(r"(?:Company:|at)\s+([^\n—]+)", prompt)
+            role_m = re.search(r"(?:Target Role:|Role:)\s*([^\n]+)", prompt)
+            sender_m = re.search(r"(?:Sender:|SENDER:)\s*([^\n]+)", prompt)
+
+            contact_name = rec_m.group(1).strip() if rec_m else "Hiring Leader"
+            first_name = contact_name.split()[0]
+            company = comp_m.group(1).strip() if comp_m else "Target Company"
+            job_title = role_m.group(1).strip() if role_m else "AI Platform Engineer"
+            sender_name = sender_m.group(1).strip() if sender_m else "Candidate"
+            is_refine = "CURRENT EMAIL DRAFT:" in prompt
+
+            subject = (
+                f"Quick intro — {job_title} at {company}"
+                if is_refine
+                else f"{job_title} — {company}"
+            )
+            body = (
+                f"Hi {first_name},\n\n"
+                f"I noticed {company}'s focus on Python and LangGraph engineering for the "
+                f"{job_title} role. I have hands-on experience building stateful multi-agent "
+                "workflows with deterministic verification guardrails and FastAPI.\n\n"
+                "Would you be open to a quick 15-minute chat next week to see if my background "
+                "fits what your team is building?\n\n"
+                f"Best,\n{sender_name}"
+            )
+            return json.dumps({"subject": subject, "body": body})
 
         return (
             "Mock completion: analytical reasoning step completed successfully "

@@ -8,8 +8,8 @@
 | S3 | Job Finder LLM agent + match scorer | R1 | DONE | `docs/test-reports/step-3.md` (89% cov, 71/71 PASS + Live CLI PASS) | GitHub CI (`main`) — Azure deferred to S8 |
 | S4 | Resume Customizer agent (own memory) | R2 | DONE | `docs/test-reports/step-4.md` (89% cov, 85/85 PASS + Live CLI PASS) | GitHub CI (`main`) — Azure deferred to S8 |
 | S5 | Networker agent | R1 | DONE | `docs/test-reports/step-5.md` (88% cov, 103/103 PASS + Live CLI PASS) | GitHub CI (`main`) — Azure deferred to S8 |
-| S6 | Company Research agent | R1 | TODO | | |
-| S7 | Email Customizer / Outreach agent (own memory) | R2 | TODO | | |
+| S6 | Company Research agent | R1 | DONE | `docs/test-reports/step-6.md` (88% cov, 127/127 PASS + Live CLI PASS) | Local (`main`) — Azure deferred to S8 |
+| S7 | Email Customizer / Outreach agent (own memory) | R2 | DONE | `docs/test-reports/step-7.md` (88% cov, 142/142 PASS + Live CLI PASS) | Local (`main`) — Azure deferred to S8 |
 | S8 | DAG integration + HITL gate | R2 | TODO | | |
 | S9 | API contract + UI hookup | R2 | TODO | | |
 | S10 | Playwright worker: dry run | R3 (no submit) | TODO | | |
@@ -29,6 +29,8 @@
 4. **Pure-Python Single-Page PDF Renderer & Truthfulness Verifier (`S4`)**: `render_and_store_resume` (`Risk.R2_WRITE_INTERNAL`) produces both Markdown (`v{n}.md`) and a valid single-page PDF 1.4 (`v{n}.pdf`) with zero native binary dependencies. `verify_resume_draft` enforces chunk-ID grounding, rejects invented metrics, and enforces durable `pinned_instructions` (including `"never mention X"` and `"keep to one page"`).
 5. **Azure Provisioning Deferred to `S8`**: Preserves Azure for Students credit during `S0`–`S7` development while GitHub Actions CI runs on every push to `https://github.com/Tanishka712/job-hunt.ai`.
 6. **Compliant R1 Directory Search & OutreachLog Deduplication (`S5`)**: `search_people` (`Risk.R1_READ_EXTERNAL`) constructs compliant boolean queries (`site:linkedin.com/in/ ...`), evaluates and ranks candidates using `PEOPLE_RANKER` (`allam-2-7b`, fallback `openai/gpt-oss-20b`), and checks `OutreachLogRepo.was_contacted` to prevent duplicate recruiter messaging.
+7. **Grounded Company Research + 7-Day Cross-User Cache (`S6`)**: `web_search` (`Risk.R1_READ_EXTERNAL`) queries 5 pillars (tech stack, recent news, culture, company size & annual turnover, and role-specific average fresher package) via a pluggable `WebSearchProvider` (offline fixtures by default). `SEARCH_SYNTHESIZER` (`qwen/qwen3.8-27b`, fallback `openai/gpt-oss-20b`) drafts `CompanyBriefDraft`, and `verify_company_brief` rejects any claim (including `company_size`, `turnover`, and `average_fresher_package`) whose `source_url` is not in the retrieved results. Empty searches return `status="no_data"` at 0 LLM tokens; verified `found` briefs are cached for 7 days in `CompanyBriefCacheRepo` keyed by normalized company + role context.
+8. **Isolated Email Customizer Agent (`S7`)**: Strictly isolated package (`src/app/agents/email/`, verified by AST import-boundary test against `resume`), per-contact session key `email:{user_id}:{job_id}:{contact_id}`, `retrieve_outreach_templates` (`R1`, zero send/`R3` tools), `COPYWRITER` (`openai/gpt-oss-120b`, fallback `qwen/qwen3.8-27b`), and deterministic `verify_email_draft` (`< 150` words, clear CTA, subject, PII-free, numeric metric grounding against `EmailHandoff`, durable `pinned_instructions`, max 2 retries before escalating).
 
 ## Open questions for the user
-- `S5` is complete and verified (`103/103 PASSED`). Test via CLI and say **"next"** to start `S6` (Company Research Agent for tech stack, news, and culture notes extraction).
+- `S7` is complete and verified (`142/142 PASSED`, Live Groq CLI PASS). Test via CLI/API, let me know if you want to commit `S6` + `S7`, and say **"next"** to start `S8` (Full LangGraph DAG Integration + HMAC-Signed HITL Approval Gate). Note: `S8` is also where Azure provisioning becomes optional/ready to set up when you choose!
