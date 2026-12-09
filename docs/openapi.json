@@ -1378,6 +1378,25 @@
         "title": "JobSpec",
         "type": "object"
       },
+      "KillSwitchRequest": {
+        "description": "Toggle payload for `POST /worker/kill-switch`.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "KillSwitchRequest",
+        "type": "object"
+      },
       "NetworkerRequest": {
         "description": "API request payload for `POST /jobs/{job_id}/networker`.",
         "properties": {
@@ -1748,6 +1767,110 @@
         "title": "RevertResumeRequest",
         "type": "object"
       },
+      "RunTrace": {
+        "description": "Complete execution trace and cost breakdown for one DAG thread.",
+        "properties": {
+          "finished_at": {
+            "title": "Finished At",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanRecord"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "total_duration_ms": {
+            "minimum": 0.0,
+            "title": "Total Duration Ms",
+            "type": "number"
+          },
+          "total_estimated_cost_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Total Estimated Cost Usd",
+            "type": "number"
+          },
+          "total_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "user_id",
+          "job_id",
+          "status",
+          "started_at",
+          "finished_at",
+          "total_duration_ms"
+        ],
+        "title": "RunTrace",
+        "type": "object"
+      },
+      "RunsMetricsSummary": {
+        "description": "Aggregate telemetry summary returned by `GET /metrics/runs`.",
+        "properties": {
+          "avg_duration_ms": {
+            "title": "Avg Duration Ms",
+            "type": "number"
+          },
+          "recent_traces": {
+            "items": {
+              "$ref": "#/components/schemas/RunTrace"
+            },
+            "title": "Recent Traces",
+            "type": "array"
+          },
+          "total_estimated_cost_usd": {
+            "title": "Total Estimated Cost Usd",
+            "type": "number"
+          },
+          "total_runs": {
+            "title": "Total Runs",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_runs",
+          "avg_duration_ms",
+          "total_tokens",
+          "total_estimated_cost_usd"
+        ],
+        "title": "RunsMetricsSummary",
+        "type": "object"
+      },
       "SeniorityLevel": {
         "description": "Normalized seniority levels for job postings.",
         "enum": [
@@ -1782,6 +1905,54 @@
           "source_url"
         ],
         "title": "SourcedClaim",
+        "type": "object"
+      },
+      "SpanRecord": {
+        "description": "Single stage timing, token usage, and estimated cost inside a DAG RunTrace.",
+        "properties": {
+          "completion_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "estimated_cost_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Estimated Cost Usd",
+            "type": "number"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "status",
+          "duration_ms"
+        ],
+        "title": "SpanRecord",
         "type": "object"
       },
       "ValidationError": {
@@ -1822,6 +1993,35 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkerControlsSnapshot": {
+        "description": "Read-only status snapshot exposed by `GET /worker/controls`.",
+        "properties": {
+          "daily_application_cap": {
+            "title": "Daily Application Cap",
+            "type": "integer"
+          },
+          "enable_real_submit": {
+            "title": "Enable Real Submit",
+            "type": "boolean"
+          },
+          "kill_switch_active": {
+            "title": "Kill Switch Active",
+            "type": "boolean"
+          },
+          "kill_switch_reason": {
+            "title": "Kill Switch Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kill_switch_active",
+          "kill_switch_reason",
+          "daily_application_cap",
+          "enable_real_submit"
+        ],
+        "title": "WorkerControlsSnapshot",
         "type": "object"
       }
     }
@@ -2559,6 +2759,93 @@
         ]
       }
     },
+    "/metrics/runs": {
+      "get": {
+        "description": "Return aggregate DAG run count, latency, token usage, and estimated USD cost.",
+        "operationId": "get_runs_metrics_metrics_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsMetricsSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Runs Metrics",
+        "tags": [
+          "observability"
+        ]
+      }
+    },
+    "/metrics/runs/{thread_id}": {
+      "get": {
+        "description": "Return the detailed span trace and cost-per-run breakdown for `thread_id`.",
+        "operationId": "get_run_trace_metrics_runs__thread_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTrace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Trace",
+        "tags": [
+          "observability"
+        ]
+      }
+    },
     "/runs": {
       "post": {
         "description": "Execute S3 -> (S5 || S4 || S6) -> S7 and pause at HITL `AWAITING_APPROVAL`.",
@@ -2799,6 +3086,70 @@
           }
         },
         "summary": "Version"
+      }
+    },
+    "/worker/controls": {
+      "get": {
+        "description": "Return current global kill switch, daily cap, and submit flag status.",
+        "operationId": "get_worker_controls_worker_controls_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerControlsSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Worker Controls",
+        "tags": [
+          "worker-controls"
+        ]
+      }
+    },
+    "/worker/kill-switch": {
+      "post": {
+        "description": "Immediately engage or reset the global worker kill switch.",
+        "operationId": "toggle_kill_switch_worker_kill_switch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KillSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerControlsSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Toggle Kill Switch",
+        "tags": [
+          "worker-controls"
+        ]
       }
     }
   }

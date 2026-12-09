@@ -13,11 +13,14 @@ from app.api.dag import router as dag_router
 from app.api.email import router as email_router
 from app.api.jobs import router as jobs_router
 from app.api.networker import router as networker_router
+from app.api.observability import router as observability_router
 from app.api.resume import router as resume_router
+from app.api.worker_controls import router as worker_controls_router
 from app.core.container import StorageContainer, build_in_memory_storage
 from app.core.seed import seed_user_data
 from app.core.settings import get_settings
 from app.ports.llm import LLMClient
+from app.workers.controls import WorkerSafetyControls
 
 
 def create_app(
@@ -55,6 +58,10 @@ def create_app(
     )
     application.state.storage = resolved_storage
     application.state.llm = llm or GroqAdapter(default_api_key=settings.active_groq_api_key())
+    application.state.worker_controls = WorkerSafetyControls(
+        daily_application_cap=settings.daily_application_cap,
+        kill_switch_active=settings.worker_kill_switch,
+    )
 
     @application.get("/health")
     async def health() -> dict[str, str]:
@@ -76,6 +83,8 @@ def create_app(
     application.include_router(company_research_router)
     application.include_router(email_router)
     application.include_router(dag_router)
+    application.include_router(worker_controls_router)
+    application.include_router(observability_router)
     return application
 
 

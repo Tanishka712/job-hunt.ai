@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     core_resume_path: str = "Tanishka_Nagawade_Resume_Updated.docx"
     default_user_id: str = "tanishka"
     approval_hmac_secret: str = "default-dev-approval-secret"
+    enable_real_submit: bool = False
+    daily_application_cap: int = 10
+    worker_kill_switch: bool = False
     allowed_origins: str = (
         "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
     )

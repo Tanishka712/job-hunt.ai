@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -21,6 +23,14 @@ from app.agents.resume.graph import create_initial_resume
 from app.agents.resume.schemas import ResumeArtifact
 from app.agents.resume.state import build_resume_session_id
 from app.core.container import StorageContainer
+from app.core.observability import (
+    RunTrace,
+    SpanRecord,
+    emit_structured_log,
+    estimate_cost_usd,
+    estimate_tokens_from_text,
+    model_for_role,
+)
 from app.graphs.events import DAGProgressEvent
 from app.graphs.schemas import (
     ApprovalResult,
@@ -38,13 +48,14 @@ from app.guardrails.approval import (
     verify_approval_payload_hmac,
 )
 from app.guardrails.risk import create_approval_token
-from app.ports.llm import LLMClient
+from app.ports.llm import AgentRole, LLMClient
 from app.ports.queue import ApprovalQueueEvent
 from app.ports.storage import ApplicationRecord, ApplicationStatus
 
 BranchRunner = Callable[..., Awaitable[Any]]
 ProgressCallback = Callable[[DAGProgressEvent], Awaitable[None]]
 WORKER_TOOL_NAME = "submit_application"
+_DAG_LOGGER = logging.getLogger("mint.dag")
 
 
 def _build_email_handoff(
@@ -124,7 +135,64 @@ async def run_application_dag(
 ) -> DAGRunCheckpoint:
     """Execute S3 -> parallel (S5 || S4 || S6) -> S7 and checkpoint at HITL gate."""
     thread_id = f"thread-{uuid.uuid4().hex[:12]}"
+    run_started_at = datetime.now(UTC).isoformat()
+    run_t0 = time.perf_counter()
     progress_events: list[DAGProgressEvent] = []
+    spans: list[SpanRecord] = []
+
+    def _add_span(
+        *,
+        stage: str,
+        status: str,
+        duration_ms: float,
+        role: AgentRole,
+        input_hint: str,
+        output_hint: str,
+    ) -> None:
+        model = model_for_role(role)
+        p_tok = estimate_tokens_from_text(input_hint)
+        c_tok = estimate_tokens_from_text(output_hint)
+        cost = estimate_cost_usd(model, prompt_tokens=p_tok, completion_tokens=c_tok)
+        spans.append(
+            SpanRecord(
+                stage=stage,
+                status=status,
+                duration_ms=round(max(0.0, duration_ms), 3),
+                model=model,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                estimated_cost_usd=cost,
+            )
+        )
+
+    def _finalize_trace(*, job_id_val: str, status_val: DAGStatus) -> None:
+        total_ms = round((time.perf_counter() - run_t0) * 1000.0, 3)
+        total_toks = sum(s.prompt_tokens + s.completion_tokens for s in spans)
+        total_cost = round(sum(s.estimated_cost_usd for s in spans), 8)
+        trace = RunTrace(
+            thread_id=thread_id,
+            user_id=request.user_id,
+            job_id=job_id_val,
+            status=status_val.value,
+            started_at=run_started_at,
+            finished_at=datetime.now(UTC).isoformat(),
+            total_duration_ms=total_ms,
+            spans=spans,
+            total_tokens=total_toks,
+            total_estimated_cost_usd=total_cost,
+        )
+        storage.trace_store.record(trace)
+        emit_structured_log(
+            _DAG_LOGGER,
+            "dag_run_completed",
+            thread_id=thread_id,
+            user_id=request.user_id,
+            job_id=job_id_val,
+            status=status_val.value,
+            total_duration_ms=total_ms,
+            total_tokens=total_toks,
+            total_estimated_cost_usd=total_cost,
+        )
 
     async def _emit(
         stage: str,
@@ -149,6 +217,7 @@ async def run_application_dag(
     await _emit("job_finder_started", "running", "Ingesting and scoring job posting (S3)")
 
     # 1. Stage S3 — Job Finder
+    s3_t0 = time.perf_counter()
     job_result = await run_job_finder(
         JobIngestRequest(
             url=request.url,
@@ -158,6 +227,15 @@ async def run_application_dag(
         ),
         llm=llm,
         storage=storage,
+    )
+    s3_ms = (time.perf_counter() - s3_t0) * 1000.0
+    _add_span(
+        stage="job_finder",
+        status=job_result.status.value.lower(),
+        duration_ms=s3_ms,
+        role=AgentRole.LIGHTWEIGHT_PARSER,
+        input_hint=request.raw_html_override or request.url,
+        output_hint=job_result.job_spec.model_dump_json() if job_result.job_spec else "",
     )
 
     if job_result.status != JobIngestStatus.PARSED or job_result.job_spec is None:
@@ -172,16 +250,18 @@ async def run_application_dag(
             f"Job Finder terminated early with status {terminal_status.value}",
             {"job_status": job_result.status.value},
         )
+        early_job_id = job_result.job_id or f"job-failed-{thread_id[-6:]}"
         early_cp = DAGRunCheckpoint(
             thread_id=thread_id,
             user_id=request.user_id,
-            job_id=job_result.job_id or f"job-failed-{thread_id[-6:]}",
+            job_id=early_job_id,
             status=terminal_status,
             job_result=job_result,
             job_spec=job_result.job_spec,
             progress_events=progress_events,
         )
         await storage.thread_store.put_checkpoint(thread_id, early_cp.model_dump(mode="json"))
+        _finalize_trace(job_id_val=early_job_id, status_val=terminal_status)
         return early_cp
 
     job_spec = job_result.job_spec
@@ -205,6 +285,7 @@ async def run_application_dag(
     res_fn = resume_runner or create_initial_resume
     co_fn = company_research_runner or run_company_research
 
+    par_t0 = time.perf_counter()
     net_coro = net_fn(
         NetworkerRequest(
             user_id=request.user_id,
@@ -241,6 +322,7 @@ async def run_application_dag(
         co_coro,
         return_exceptions=True,
     )
+    par_ms = (time.perf_counter() - par_t0) * 1000.0
 
     contact_list: ContactList | None = None
     resume_artifact: ResumeArtifact | None = None
@@ -249,6 +331,14 @@ async def run_application_dag(
     if isinstance(net_out, BaseException):
         branch_errors["networker"] = str(net_out)
         await _emit("networker_failed", "failed", f"Networker degraded: {net_out}")
+        _add_span(
+            stage="networker",
+            status="failed",
+            duration_ms=par_ms,
+            role=AgentRole.PEOPLE_RANKER,
+            input_hint=job_spec.company,
+            output_hint="",
+        )
     else:
         contact_list = net_out
         await _emit(
@@ -257,10 +347,26 @@ async def run_application_dag(
             f"Discovered {contact_list.total_found} contacts",
             {"total_found": contact_list.total_found},
         )
+        _add_span(
+            stage="networker",
+            status="completed",
+            duration_ms=par_ms,
+            role=AgentRole.PEOPLE_RANKER,
+            input_hint=job_spec.model_dump_json(),
+            output_hint=contact_list.model_dump_json(),
+        )
 
     if isinstance(res_out, BaseException):
         branch_errors["resume"] = str(res_out)
         await _emit("resume_failed", "failed", f"Resume Customizer degraded: {res_out}")
+        _add_span(
+            stage="resume",
+            status="failed",
+            duration_ms=par_ms,
+            role=AgentRole.ANALYTICAL_REASONER,
+            input_hint=job_spec.title,
+            output_hint="",
+        )
     else:
         resume_artifact = res_out
         await _emit(
@@ -268,6 +374,14 @@ async def run_application_dag(
             "completed",
             f"Generated verified resume v{resume_artifact.version}",
             {"version": resume_artifact.version},
+        )
+        _add_span(
+            stage="resume",
+            status="completed",
+            duration_ms=par_ms,
+            role=AgentRole.ANALYTICAL_REASONER,
+            input_hint=job_spec.model_dump_json(),
+            output_hint=resume_artifact.draft.model_dump_json(),
         )
 
     if isinstance(co_out, BaseException):
@@ -277,6 +391,14 @@ async def run_application_dag(
             "failed",
             f"Company Research degraded: {co_out}",
         )
+        _add_span(
+            stage="company_research",
+            status="failed",
+            duration_ms=par_ms,
+            role=AgentRole.SEARCH_SYNTHESIZER,
+            input_hint=job_spec.company,
+            output_hint="",
+        )
     else:
         company_brief = co_out
         await _emit(
@@ -284,6 +406,14 @@ async def run_application_dag(
             "completed",
             f"Company brief ready ({company_brief.status.value})",
             {"sources": len(company_brief.source_urls)},
+        )
+        _add_span(
+            stage="company_research",
+            status="completed",
+            duration_ms=par_ms,
+            role=AgentRole.SEARCH_SYNTHESIZER,
+            input_hint=f"{job_spec.company} {job_spec.title}",
+            output_hint=company_brief.model_dump_json(),
         )
 
     # 3. Stage S7 — Email Customizer (consumes read-only EmailHandoff)
@@ -301,6 +431,7 @@ async def run_application_dag(
 
     email_draft: EmailDraft | None = None
     em_fn = email_runner or create_initial_email
+    s7_t0 = time.perf_counter()
     try:
         email_draft = await em_fn(
             user_id=request.user_id,
@@ -310,6 +441,7 @@ async def run_application_dag(
             pinned_instructions=request.email_pinned_instructions,
             user_api_key=request.user_api_key,
         )
+        s7_ms = (time.perf_counter() - s7_t0) * 1000.0
         await _emit(
             "email_completed",
             "completed",
@@ -317,9 +449,26 @@ async def run_application_dag(
             f"({email_draft.verifier_report.word_count} words)",
             {"version": email_draft.version, "contact_id": handoff.contact_id},
         )
+        _add_span(
+            stage="email",
+            status="completed",
+            duration_ms=s7_ms,
+            role=AgentRole.COPYWRITER,
+            input_hint=handoff.model_dump_json(),
+            output_hint=f"{email_draft.subject}\n{email_draft.body}",
+        )
     except Exception as exc:
+        s7_ms = (time.perf_counter() - s7_t0) * 1000.0
         branch_errors["email"] = str(exc)
         await _emit("email_failed", "failed", f"Email Customizer degraded: {exc}")
+        _add_span(
+            stage="email",
+            status="failed",
+            duration_ms=s7_ms,
+            role=AgentRole.COPYWRITER,
+            input_hint=handoff.model_dump_json(),
+            output_hint="",
+        )
 
     # 4. Stage HITL Gate — Persist AWAITING_APPROVAL checkpoint & ApplicationRecord
     await _emit(
@@ -356,6 +505,7 @@ async def run_application_dag(
             match_score=job_result.match_score,
         )
     )
+    _finalize_trace(job_id_val=job_id, status_val=DAGStatus.AWAITING_APPROVAL)
     return checkpoint
 
 

@@ -15,6 +15,7 @@ from app.adapters.fakes.storage import (
     InMemoryThreadStore,
     InMemoryVectorStore,
 )
+from app.core.observability import InMemoryTraceStore
 from app.ports.queue import ApprovalQueue
 from app.ports.storage import (
     AgentSessionStore,
@@ -45,6 +46,7 @@ class StorageContainer:
     blob_store: BlobStore
     vector_store: VectorStore
     approval_queue: ApprovalQueue = field(default_factory=InMemoryApprovalQueue)
+    trace_store: InMemoryTraceStore = field(default_factory=InMemoryTraceStore)
 
 
 def build_in_memory_storage() -> StorageContainer:
@@ -61,4 +63,5 @@ def build_in_memory_storage() -> StorageContainer:
         blob_store=InMemoryBlobStore(),
         vector_store=InMemoryVectorStore(),
         approval_queue=InMemoryApprovalQueue(),
+        trace_store=InMemoryTraceStore(),
     )

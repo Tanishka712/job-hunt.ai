@@ -5,11 +5,17 @@ import asyncio
 import hashlib
 import json
 import sys
+import threading
+import time
 from collections.abc import Sequence
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app.adapters.browser.fixture_driver import LocalFixtureBrowserDriver
+from app.adapters.browser.sandbox_driver import LocalSandboxBrowserDriver
 from app.adapters.fakes.llm import MockAgentLLM
 from app.adapters.llm.groq_adapter import (
     GroqAdapter,
@@ -21,13 +27,17 @@ from app.agents.company_research.graph import run_company_research
 from app.agents.company_research.schemas import CompanyResearchRequest
 from app.agents.email.graph import create_initial_email, refine_email
 from app.agents.email.schemas import EmailHandoff
+from app.agents.email.state import build_email_session_id
 from app.agents.job_finder.graph import run_job_finder
 from app.agents.job_finder.schemas import JobIngestRequest, JobSpec, RemotePolicy, SeniorityLevel
 from app.agents.networker.graph import run_networker
 from app.agents.networker.schemas import NetworkerRequest
 from app.agents.resume.graph import create_initial_resume, refine_resume
+from app.agents.resume.state import build_resume_session_id
+from app.core.backup import export_storage_backup, restore_storage_backup
 from app.core.container import StorageContainer, build_in_memory_storage
 from app.core.openapi import export_openapi_schema, write_openapi_schema
+from app.core.retention import verify_storage_retention_config
 from app.core.seed import seed_user_data
 from app.core.settings import get_settings
 from app.graphs.dag import approve_dag_thread, run_application_dag
@@ -41,6 +51,9 @@ from app.ports.llm import (
     LLMClient,
     get_role_system_prompt,
 )
+from app.workers.controls import WorkerSafetyControls
+from app.workers.dry_run import consume_approval_queue_dry_run
+from app.workers.real_submit import execute_real_submit
 
 
 class CLIJobPreview(BaseModel):
@@ -632,6 +645,348 @@ async def _run_stream_cli(
     return 0
 
 
+class _QuietFormHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        _ = (format, args)
+
+
+async def _run_dry_run_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    target: str,
+    *,
+    form_file: str = "tests/fixtures/forms/sample_ats_form.html",
+    user_id: str = "cli-user",
+) -> int:
+    """Run S8 DAG -> HITL Approve -> S10 Playwright Worker (Dry Run, submit disabled)."""
+    form_path = Path(form_file).resolve()
+    if not form_path.is_file():
+        print(f"Error: fixture form file not found: {form_file}", file=sys.stderr)
+        return 1
+
+    raw_input = target.strip()
+    url = raw_input
+    raw_html_override: str | None = None
+    candidate_path = Path(raw_input)
+    if not raw_input.startswith(("http://", "https://")):
+        if candidate_path.is_file():
+            raw_html_override = candidate_path.read_text(encoding="utf-8")
+            url = f"https://local.fixture/{candidate_path.name}"
+        else:
+            raw_html_override = f"<div>{raw_input}</div>"
+            digest = hashlib.sha256(raw_input.encode("utf-8")).hexdigest()[:10]
+            url = f"https://cli.inline/{digest}"
+
+    print("\n=== S10 Playwright Worker (Dry Run) ===")
+    try:
+        cp = await run_application_dag(
+            DAGRunRequest(user_id=user_id, url=url, raw_html_override=raw_html_override),
+            llm=llm,
+            storage=storage,
+        )
+        if (
+            cp.status != DAGStatus.AWAITING_APPROVAL
+            or cp.resume_artifact is None
+            or cp.email_draft is None
+        ):
+            print(f"[DAG Status]       {cp.status.value} (cannot proceed to worker)")
+            return 1
+
+        secret = get_settings().approval_hmac_secret
+        signed = sign_approval_payload(
+            secret_key=secret,
+            thread_id=cp.thread_id,
+            user_id=user_id,
+            job_id=cp.job_id,
+            contact_id=cp.selected_contact_id,
+            resume_version=cp.resume_artifact.version,
+            email_version=cp.email_draft.version,
+            nonce=f"dryrun-{cp.thread_id[-6:]}",
+        )
+        await approve_dag_thread(signed, storage=storage, approval_secret=secret)
+
+        handler = partial(_QuietFormHandler, directory=str(form_path.parent))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            served_url = f"http://127.0.0.1:{port}/{form_path.name}"
+            results = await consume_approval_queue_dry_run(
+                storage=storage,
+                driver_factory=LocalFixtureBrowserDriver,
+                target_url_override=served_url,
+                approval_secret=secret,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        for res in results:
+            print(f"[Target Form]      {res.target_url}")
+            print(f"[Worker Status]    {res.status.value}")
+            print(f"[Submit Clicked]   {res.submit_clicked}")
+            print(f"[Manual Fallback]  {res.manual_fallback_required}")
+            print(f"[PDF Uploaded]     {res.uploaded_pdf_bytes} bytes via read-only SAS")
+            print(f"[Filled Fields]    {', '.join(sorted(res.filled_fields.keys()))}")
+            print(f"[Screenshot URI]   {res.screenshot_blob_url}")
+            if res.error_reason:
+                print(f"[Error Reason]     {res.error_reason}")
+        print()
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    return 0
+
+
+async def _run_submit_sandbox_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    target: str,
+    *,
+    form_file: str = "tests/fixtures/forms/sample_ats_form.html",
+    user_id: str = "cli-user",
+    enable_real_submit: bool = False,
+    confirm: bool = False,
+    simulate_unverified: bool = False,
+) -> int:
+    """Run S11 Real-Submit Worker against a local HTTP sandbox ATS server."""
+    form_path = Path(form_file).resolve()
+    if not form_path.is_file():
+        print(f"Error: fixture form file not found: {form_file}", file=sys.stderr)
+        return 1
+    form_html = form_path.read_text(encoding="utf-8")
+
+    raw_input = target.strip()
+    url = raw_input
+    raw_html_override: str | None = None
+    candidate_path = Path(raw_input)
+    if not raw_input.startswith(("http://", "https://")):
+        if candidate_path.is_file():
+            raw_html_override = candidate_path.read_text(encoding="utf-8")
+            url = f"https://local.fixture/{candidate_path.name}"
+        else:
+            raw_html_override = f"<div>{raw_input}</div>"
+            digest = hashlib.sha256(raw_input.encode("utf-8")).hexdigest()[:10]
+            url = f"https://cli.inline/{digest}"
+
+    print("\n=== S11 Playwright Worker (Sandbox Real Submit) ===")
+    try:
+        cp = await run_application_dag(
+            DAGRunRequest(user_id=user_id, url=url, raw_html_override=raw_html_override),
+            llm=llm,
+            storage=storage,
+        )
+        if (
+            cp.status != DAGStatus.AWAITING_APPROVAL
+            or cp.resume_artifact is None
+            or cp.email_draft is None
+        ):
+            print(f"[DAG Status]       {cp.status.value} (cannot proceed)")
+            return 1
+
+        secret = get_settings().approval_hmac_secret
+        signed = sign_approval_payload(
+            secret_key=secret,
+            thread_id=cp.thread_id,
+            user_id=user_id,
+            job_id=cp.job_id,
+            contact_id=cp.selected_contact_id,
+            resume_version=cp.resume_artifact.version,
+            email_version=cp.email_draft.version,
+            nonce=f"sbx-{cp.thread_id[-6:]}",
+        )
+        approve_res = await approve_dag_thread(signed, storage=storage, approval_secret=secret)
+
+        class _CLISandboxHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                _ = (format, args)
+
+            def do_GET(self) -> None:
+                if self.path.startswith("/confirmation"):
+                    body = (
+                        b"<html><body><h1>Thank you for applying!</h1>"
+                        b"<p>Application received. Confirmation ID: SBX-CLI-2026</p></body></html>"
+                    )
+                else:
+                    body = form_html.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                if simulate_unverified:
+                    body = (
+                        "<html><body><h1>Something went wrong</h1>"
+                        "<p>Submission failed — please try again.</p></body></html>"
+                    ).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(303)
+                    self.send_header("Location", "/confirmation")
+                    self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _CLISandboxHandler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        controls = WorkerSafetyControls(daily_application_cap=get_settings().daily_application_cap)
+        try:
+            res = await execute_real_submit(
+                approve_res.event,
+                target_url=f"http://127.0.0.1:{port}/apply",
+                storage=storage,
+                driver=LocalSandboxBrowserDriver(),
+                controls=controls,
+                approval_secret=secret,
+                enable_real_submit=enable_real_submit,
+                per_application_confirmed=confirm,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        print(f"[Worker Status]    {res.status.value}")
+        print(f"[Submit Clicked]   {res.submit_clicked}")
+        if res.verification is not None:
+            print(f"[Verified]         {res.verification.verified}")
+            print(f"[Final URL]        {res.verification.final_url}")
+            if res.verification.confirmation_text:
+                print(f"[Confirmation]     {res.verification.confirmation_text}")
+        if res.dashboard_alert is not None:
+            print(
+                f"[Dashboard Alert]  [{res.dashboard_alert.severity}] "
+                f"{res.dashboard_alert.code}: {res.dashboard_alert.message}"
+            )
+        print(
+            f"[Daily Cap Used]   {controls.today_count(user_id)} / {controls.daily_application_cap}"
+        )
+        print(f"[Screenshot URI]   {res.screenshot_blob_url}\n")
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    except PermissionError as exc:
+        print(f"\n[Safety Gate Blocked] {exc}\n", file=sys.stderr)
+        return 3
+    return 0
+
+
+async def _run_load_test_cli(
+    llm: LLMClient,
+    *,
+    concurrency: int = 10,
+    user_id: str = "cli-load",
+) -> int:
+    """Run S12 concurrent DAG load test and report throughput, latency, and cost-per-run."""
+    fixture_html = Path("tests/fixtures/jobs/valid_job.html").read_text(encoding="utf-8")
+    t0 = time.perf_counter()
+
+    async def _one(idx: int) -> tuple[bool, float, float, int]:
+        st = build_in_memory_storage()
+        uid = f"{user_id}-{idx}"
+        await seed_user_data(
+            user_id=uid,
+            profile_repo=st.profile_repo,
+            blob_store=st.blob_store,
+            vector_store=st.vector_store,
+        )
+        cp = await run_application_dag(
+            DAGRunRequest(
+                user_id=uid,
+                url=f"https://load.local/job-{idx}",
+                raw_html_override=fixture_html,
+            ),
+            llm=llm,
+            storage=st,
+        )
+        tr = st.trace_store.get(cp.thread_id)
+        ok = cp.status == DAGStatus.AWAITING_APPROVAL and tr is not None
+        return (
+            ok,
+            tr.total_duration_ms if tr else 0.0,
+            tr.total_estimated_cost_usd if tr else 0.0,
+            tr.total_tokens if tr else 0,
+        )
+
+    outcomes = await asyncio.gather(*(_one(i) for i in range(max(1, concurrency))))
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    ok_count = sum(1 for ok, _, _, _ in outcomes if ok)
+    durations = sorted(d for _, d, _, _ in outcomes)
+    avg_cost = sum(c for _, _, c, _ in outcomes) / len(outcomes)
+    avg_tokens = sum(t for _, _, _, t in outcomes) // len(outcomes)
+    p95 = durations[min(len(durations) - 1, int(len(durations) * 0.95))]
+
+    print("\n=== S12 DAG Concurrent Load Test ===")
+    print(f"[Concurrency]      {concurrency}")
+    print(f"[Success Rate]     {ok_count} / {concurrency}")
+    print(f"[Wall Time]        {wall_ms:.1f} ms")
+    print(f"[P95 Run Latency]  {p95:.2f} ms")
+    print(f"[Avg Tokens / Run] {avg_tokens}")
+    print(f"[Avg Cost / Run]   ${avg_cost:.6f} USD\n")
+    return 0 if ok_count == concurrency else 1
+
+
+async def _run_backup_drill_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    *,
+    user_id: str = "cli-drill",
+) -> int:
+    """Run S12 checksummed backup export, clean-container restore, and retention check."""
+    fixture_html = Path("tests/fixtures/jobs/valid_job.html").read_text(encoding="utf-8")
+    cp = await run_application_dag(
+        DAGRunRequest(
+            user_id=user_id,
+            url="https://drill.local/job-backup",
+            raw_html_override=fixture_html,
+        ),
+        llm=llm,
+        storage=storage,
+    )
+    resume_sid = build_resume_session_id(user_id, cp.job_id)
+    email_sid = build_email_session_id(user_id, cp.job_id, cp.selected_contact_id)
+
+    snapshot = await export_storage_backup(
+        storage,
+        user_ids=[user_id],
+        thread_ids=[cp.thread_id],
+        session_ids=[resume_sid, email_sid],
+    )
+    dst = build_in_memory_storage()
+    report = await restore_storage_backup(snapshot, dst)
+    restored_cp = await dst.thread_store.get_checkpoint(cp.thread_id)
+    retention = verify_storage_retention_config(dst)
+    parity_ok = restored_cp is not None and restored_cp.get("job_id") == cp.job_id
+
+    print("\n=== S12 Storage Backup & Restore Drill ===")
+    print(f"[SHA-256 Checksum] {snapshot.sha256_checksum[:24]}...")
+    print(f"[Checksum Valid]   {report.verified_checksum}")
+    print(
+        f"[Restored Counts]  profiles={report.restored_profiles}, "
+        f"apps={report.restored_applications}, threads={report.restored_threads}, "
+        f"sessions={report.restored_sessions}"
+    )
+    print(f"[Retention Audit]  compliant={retention.compliant}")
+    print(f"[Restore Parity]   {'PASS' if parity_ok else 'FAIL'}\n")
+    return 0 if (parity_ok and retention.compliant) else 1
+
+
 async def _run_interactive(
     llm: LLMClient,
     storage: StorageContainer,
@@ -984,6 +1339,89 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional file path to write frozen OpenAPI JSON (e.g. docs/openapi.json).",
     )
 
+    dr_p = sub.add_parser(
+        "dry-run",
+        help="Run S10 Playwright Worker (Dry Run, submit disabled) on a local ATS fixture form.",
+    )
+    dr_p.add_argument("target", help="Job URL, local HTML fixture path, or raw job text.")
+    dr_p.add_argument(
+        "--form-file",
+        default="tests/fixtures/forms/sample_ats_form.html",
+        help="Path to local HTML ATS form fixture to serve and fill.",
+    )
+    dr_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    dr_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    sbx_p = sub.add_parser(
+        "submit-sandbox",
+        help="Run S11 Real-Submit Worker against a local HTTP sandbox ATS server.",
+    )
+    sbx_p.add_argument("target", help="Job URL, local HTML fixture path, or raw job text.")
+    sbx_p.add_argument(
+        "--form-file",
+        default="tests/fixtures/forms/sample_ats_form.html",
+        help="Path to local HTML ATS form fixture served by the sandbox.",
+    )
+    sbx_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    sbx_p.add_argument(
+        "--enable-real-submit",
+        action="store_true",
+        default=False,
+        help="Explicitly enable real submit feature flag for this sandbox run.",
+    )
+    sbx_p.add_argument(
+        "--confirm",
+        action="store_true",
+        default=False,
+        help="Explicit per-application human confirmation.",
+    )
+    sbx_p.add_argument(
+        "--simulate-unverified",
+        action="store_true",
+        default=False,
+        help="Make the sandbox return an error page to verify FAILED + DashboardAlert.",
+    )
+    sbx_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    lt_p = sub.add_parser(
+        "load-test",
+        help="Run S12 concurrent DAG load test and print latency & cost-per-run.",
+    )
+    lt_p.add_argument("--concurrency", type=int, default=10, help="Number of concurrent DAG runs.")
+    lt_p.add_argument("--user-id", default="cli-load", help="Base user ID prefix.")
+    lt_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    bd_p = sub.add_parser(
+        "backup-drill",
+        help="Run S12 checksummed Cosmos/storage backup, clean restore, and retention audit.",
+    )
+    bd_p.add_argument("--user-id", default="cli-drill", help="User ID for drill.")
+    bd_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
     inter_p = sub.add_parser("interactive", help="Start an interactive REPL session.")
     inter_p.add_argument(
         "--role",
@@ -1131,6 +1569,41 @@ async def async_main(
             llm,
             storage,
             args.target,
+            user_id=args.user_id,
+        )
+
+    if args.command == "dry-run":
+        return await _run_dry_run_cli(
+            llm,
+            storage,
+            args.target,
+            form_file=args.form_file,
+            user_id=args.user_id,
+        )
+
+    if args.command == "submit-sandbox":
+        return await _run_submit_sandbox_cli(
+            llm,
+            storage,
+            args.target,
+            form_file=args.form_file,
+            user_id=args.user_id,
+            enable_real_submit=args.enable_real_submit,
+            confirm=args.confirm,
+            simulate_unverified=args.simulate_unverified,
+        )
+
+    if args.command == "load-test":
+        return await _run_load_test_cli(
+            llm,
+            concurrency=args.concurrency,
+            user_id=args.user_id,
+        )
+
+    if args.command == "backup-drill":
+        return await _run_backup_drill_cli(
+            llm,
+            storage,
             user_id=args.user_id,
         )
 
