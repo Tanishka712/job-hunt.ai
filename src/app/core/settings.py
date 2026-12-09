@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     groq_api_keys: str = ""
     core_resume_path: str = "Tanishka_Nagawade_Resume_Updated.docx"
     default_user_id: str = "tanishka"
+    approval_hmac_secret: str = "default-dev-approval-secret"
+    allowed_origins: str = (
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
+    )
+
+    def cors_origins(self) -> list[str]:
+        """Return strictly configured CORS origins (never wildcard `*`)."""
+        return [
+            origin.strip()
+            for origin in self.allowed_origins.split(",")
+            if origin.strip() and origin.strip() != "*"
+        ]
 
     def active_groq_api_key(self) -> str:
         """Return the configured default Groq API key."""

@@ -1,7 +1,8 @@
 """Composition root wiring storage ports to in-memory fakes or Azure adapters."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from app.adapters.fakes.queue import InMemoryApprovalQueue
 from app.adapters.fakes.storage import (
     InMemoryAgentSessionStore,
     InMemoryApplicationRepo,
@@ -14,6 +15,7 @@ from app.adapters.fakes.storage import (
     InMemoryThreadStore,
     InMemoryVectorStore,
 )
+from app.ports.queue import ApprovalQueue
 from app.ports.storage import (
     AgentSessionStore,
     ApplicationRepo,
@@ -42,6 +44,7 @@ class StorageContainer:
     outreach_log_repo: OutreachLogRepo
     blob_store: BlobStore
     vector_store: VectorStore
+    approval_queue: ApprovalQueue = field(default_factory=InMemoryApprovalQueue)
 
 
 def build_in_memory_storage() -> StorageContainer:
@@ -57,4 +60,5 @@ def build_in_memory_storage() -> StorageContainer:
         outreach_log_repo=InMemoryOutreachLogRepo(),
         blob_store=InMemoryBlobStore(),
         vector_store=InMemoryVectorStore(),
+        approval_queue=InMemoryApprovalQueue(),
     )

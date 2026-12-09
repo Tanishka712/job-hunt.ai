@@ -27,8 +27,13 @@ from app.agents.networker.graph import run_networker
 from app.agents.networker.schemas import NetworkerRequest
 from app.agents.resume.graph import create_initial_resume, refine_resume
 from app.core.container import StorageContainer, build_in_memory_storage
+from app.core.openapi import export_openapi_schema, write_openapi_schema
 from app.core.seed import seed_user_data
 from app.core.settings import get_settings
+from app.graphs.dag import approve_dag_thread, run_application_dag
+from app.graphs.events import DAGProgressEvent
+from app.graphs.schemas import DAGRunRequest, DAGStatus
+from app.guardrails.approval import sign_approval_payload
 from app.guardrails.pii_shield import contains_secret, shield
 from app.ports.llm import (
     ROLE_MODEL_ROUTES,
@@ -471,6 +476,162 @@ async def _run_email_cli(
     return 0
 
 
+async def _run_dag_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    target: str,
+    *,
+    user_id: str = "cli-user",
+    approve_demo: bool = False,
+) -> int:
+    """Run S8 Full Application DAG (S3 -> [S4||S5||S6] -> S7 -> HITL checkpoint)."""
+    raw_input = target.strip()
+    url = raw_input
+    raw_html_override: str | None = None
+
+    candidate_path = Path(raw_input)
+    if not raw_input.startswith(("http://", "https://")):
+        if candidate_path.is_file():
+            raw_html_override = candidate_path.read_text(encoding="utf-8")
+            url = f"https://local.fixture/{candidate_path.name}"
+        else:
+            raw_html_override = f"<div>{raw_input}</div>"
+            digest = hashlib.sha256(raw_input.encode("utf-8")).hexdigest()[:10]
+            url = f"https://cli.inline/{digest}"
+
+    print("\n=== S8 Full Application DAG ===")
+    print(f"[Source]           {url}")
+    print(f"[User]             {user_id}")
+    try:
+        cp = await run_application_dag(
+            DAGRunRequest(
+                user_id=user_id,
+                url=url,
+                raw_html_override=raw_html_override,
+            ),
+            llm=llm,
+            storage=storage,
+        )
+        print(f"[Thread ID]        {cp.thread_id}")
+        print(f"[Job ID]           {cp.job_id}")
+        print(f"[DAG Status]       {cp.status.value}")
+        if cp.job_result is not None:
+            print(
+                f"[S3 Job Finder]    {cp.job_result.status.value} "
+                f"(Match: {cp.job_result.match_score}%)"
+            )
+        if cp.contact_list is not None:
+            print(
+                f"[S5 Networker]     {cp.contact_list.total_found} contacts "
+                f"(Selected: {cp.selected_contact_id})"
+            )
+        if cp.resume_artifact is not None:
+            print(
+                f"[S4 Resume]        v{cp.resume_artifact.version} "
+                f"(Verified: {cp.resume_artifact.verifier_report.passed})"
+            )
+        if cp.company_brief is not None:
+            print(
+                f"[S6 Research]      {cp.company_brief.status.value} "
+                f"(Sources: {len(cp.company_brief.source_urls)})"
+            )
+        if cp.email_draft is not None:
+            print(
+                f"[S7 Email]         v{cp.email_draft.version} "
+                f"({cp.email_draft.verifier_report.word_count} words, "
+                f"Verified: {cp.email_draft.verifier_report.passed})"
+            )
+        if cp.branch_errors:
+            print(f"[Branch Errors]    {cp.branch_errors}")
+
+        if (
+            approve_demo
+            and cp.status == DAGStatus.AWAITING_APPROVAL
+            and cp.resume_artifact is not None
+            and cp.email_draft is not None
+            and cp.email_draft.version >= 1
+        ):
+            secret = get_settings().approval_hmac_secret
+            signed = sign_approval_payload(
+                secret_key=secret,
+                thread_id=cp.thread_id,
+                user_id=user_id,
+                job_id=cp.job_id,
+                contact_id=cp.selected_contact_id,
+                resume_version=cp.resume_artifact.version,
+                email_version=cp.email_draft.version,
+                nonce=f"cli-nonce-{cp.thread_id[-6:]}",
+            )
+            res1 = await approve_dag_thread(signed, storage=storage, approval_secret=secret)
+            res2 = await approve_dag_thread(signed, storage=storage, approval_secret=secret)
+            queued = await storage.approval_queue.list_events()
+            print(f"\n[HITL Approval]    {res1.status.value} (Event: {res1.event.event_id})")
+            print(f"[Signed Token]     tool={res1.event.approval_token.tool_name}")
+            print(
+                f"[Idempotency]      already_approved={res2.already_approved} "
+                f"(Queued Events: {len(queued)})"
+            )
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    print()
+    return 0
+
+
+async def _run_stream_cli(
+    llm: LLMClient,
+    storage: StorageContainer,
+    target: str,
+    *,
+    user_id: str = "cli-user",
+) -> int:
+    """Stream live ordered S9 SSE DAG progress events to the terminal."""
+    raw_input = target.strip()
+    url = raw_input
+    raw_html_override: str | None = None
+
+    candidate_path = Path(raw_input)
+    if not raw_input.startswith(("http://", "https://")):
+        if candidate_path.is_file():
+            raw_html_override = candidate_path.read_text(encoding="utf-8")
+            url = f"https://local.fixture/{candidate_path.name}"
+        else:
+            raw_html_override = f"<div>{raw_input}</div>"
+            digest = hashlib.sha256(raw_input.encode("utf-8")).hexdigest()[:10]
+            url = f"https://cli.inline/{digest}"
+
+    print("\n=== S9 Live SSE DAG Stream ===")
+    print(f"[Source] {url} | [User] {user_id}\n")
+
+    async def _print_event(evt: DAGProgressEvent) -> None:
+        print(f"  [#{evt.seq:02d}] {evt.stage:<28} ({evt.status}) — {evt.message}")
+
+    try:
+        cp = await run_application_dag(
+            DAGRunRequest(
+                user_id=user_id,
+                url=url,
+                raw_html_override=raw_html_override,
+            ),
+            llm=llm,
+            storage=storage,
+            on_event=_print_event,
+        )
+        print(f"\n[Checkpoint] thread_id={cp.thread_id} status={cp.status.value}\n")
+    except (RateLimitExceededError, MissingAPIKeyError) as exc:
+        print(f"\n[UI Action: {exc.ui_action}] {exc}", file=sys.stderr)
+        return 2
+    except GroqAdapterError as exc:
+        print(f"\n[Groq API Connection Error] {exc}", file=sys.stderr)
+        print("Tip: Run offline with `--mock` to test without live Groq calls.", file=sys.stderr)
+        return 2
+    return 0
+
+
 async def _run_interactive(
     llm: LLMClient,
     storage: StorageContainer,
@@ -491,6 +652,7 @@ async def _run_interactive(
     print("  /research <co> | <role> Run S6 Company Research (size, turnover, fresher pkg, stack)")
     print("  /email <name> | <co> | <role> Run S7 Email Customizer (draft v1, <150 words, CTA)")
     print("  /email-refine <msg>     Refine active S7 Email (edit / question / revert / compare)")
+    print("  /run <url|file|text>    Run S8 Full DAG (S3 -> [S4||S5||S6] -> S7 -> HITL gate)")
     print("  /quit                   Exit interactive session")
     active_email_contact_id = "alexchen:knorr-bremse"
     print(f"\nActive role: {current_role.value} ({ROLE_MODEL_ROUTES[current_role].primary})")
@@ -600,6 +762,9 @@ async def _run_interactive(
                 print(f"\n{res_email.diff_text}\n")
             elif res_email.draft:
                 print(f"Subject: {res_email.draft.subject}\n\n{res_email.draft.body}\n")
+            continue
+        if line.startswith("/run "):
+            await _run_dag_cli(llm, storage, line.split(" ", 1)[1].strip())
             continue
 
         await _run_prompt(llm, line, current_role)
@@ -775,6 +940,50 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run offline in mock mode without calling live Groq APIs.",
     )
 
+    run_p = sub.add_parser(
+        "run",
+        help="Run the S8 Full Application DAG (S3 -> [S4||S5||S6] -> S7 -> HITL gate).",
+    )
+    run_p.add_argument("target", help="Job URL, local HTML fixture path, or raw job text.")
+    run_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    run_p.add_argument(
+        "--approve-demo",
+        action="store_true",
+        default=False,
+        help="Sign an HMAC approval payload and verify idempotent HITL approval.",
+    )
+    run_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    stream_p = sub.add_parser(
+        "stream",
+        help="Stream live ordered S9 SSE DAG progress events to the terminal.",
+    )
+    stream_p.add_argument("target", help="Job URL, local HTML fixture path, or raw job text.")
+    stream_p.add_argument("--user-id", default="cli-user", help="User ID.")
+    stream_p.add_argument(
+        "--mock",
+        dest="sub_mock",
+        action="store_true",
+        default=False,
+        help="Run offline in mock mode without calling live Groq APIs.",
+    )
+
+    oa_p = sub.add_parser(
+        "openapi",
+        help="Print or write the frozen S9 OpenAPI 3.x specification JSON.",
+    )
+    oa_p.add_argument(
+        "--output",
+        default=None,
+        help="Optional file path to write frozen OpenAPI JSON (e.g. docs/openapi.json).",
+    )
+
     inter_p = sub.add_parser("interactive", help="Start an interactive REPL session.")
     inter_p.add_argument(
         "--role",
@@ -801,6 +1010,20 @@ async def async_main(
 
     if args.command == "shield":
         _print_shield(args.text)
+        return 0
+
+    if args.command == "openapi":
+        from app.main import create_app
+
+        app_instance = create_app(
+            storage=build_in_memory_storage(),
+            llm=MockAgentLLM(),
+        )
+        if args.output:
+            written = write_openapi_schema(app_instance, Path(args.output))
+            print(f"Wrote frozen OpenAPI specification to {written}")
+        else:
+            print(json.dumps(export_openapi_schema(app_instance), indent=2, sort_keys=True))
         return 0
 
     llm: LLMClient
@@ -892,6 +1115,23 @@ async def async_main(
             contact_role=args.contact_role,
             user_id=args.user_id,
             refine_message=args.refine,
+        )
+
+    if args.command == "run":
+        return await _run_dag_cli(
+            llm,
+            storage,
+            args.target,
+            user_id=args.user_id,
+            approve_demo=args.approve_demo,
+        )
+
+    if args.command == "stream":
+        return await _run_stream_cli(
+            llm,
+            storage,
+            args.target,
+            user_id=args.user_id,
         )
 
     role = AgentRole(args.role)

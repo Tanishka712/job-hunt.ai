@@ -1,0 +1,2805 @@
+{
+  "components": {
+    "schemas": {
+      "ApprovalChallengeRequest": {
+        "description": "UI request asking the backend to sign a fresh version-locked ApprovalPayload.",
+        "properties": {
+          "contact_id": {
+            "minLength": 1,
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "email_version": {
+            "minimum": 1.0,
+            "title": "Email Version",
+            "type": "integer"
+          },
+          "resume_version": {
+            "minimum": 1.0,
+            "title": "Resume Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contact_id",
+          "resume_version",
+          "email_version"
+        ],
+        "title": "ApprovalChallengeRequest",
+        "type": "object"
+      },
+      "ApprovalPayload": {
+        "description": "HMAC-signed HITL approval payload naming exact approved artifact versions.",
+        "properties": {
+          "contact_id": {
+            "minLength": 1,
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "email_version": {
+            "minimum": 1.0,
+            "title": "Email Version",
+            "type": "integer"
+          },
+          "hmac": {
+            "minLength": 16,
+            "title": "Hmac",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "nonce": {
+            "minLength": 1,
+            "title": "Nonce",
+            "type": "string"
+          },
+          "resume_version": {
+            "minimum": 1.0,
+            "title": "Resume Version",
+            "type": "integer"
+          },
+          "thread_id": {
+            "minLength": 1,
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "user_id": {
+            "minLength": 1,
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "user_id",
+          "job_id",
+          "contact_id",
+          "resume_version",
+          "email_version",
+          "nonce",
+          "hmac"
+        ],
+        "title": "ApprovalPayload",
+        "type": "object"
+      },
+      "ApprovalQueueEvent": {
+        "description": "Queue event published upon verified HITL approval (consumed by S10/S11 worker).",
+        "properties": {
+          "approval_token": {
+            "$ref": "#/components/schemas/ApprovalToken"
+          },
+          "approved_at": {
+            "title": "Approved At",
+            "type": "string"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "email_version": {
+            "title": "Email Version",
+            "type": "integer"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "resume_version": {
+            "title": "Resume Version",
+            "type": "integer"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "thread_id",
+          "user_id",
+          "job_id",
+          "contact_id",
+          "resume_version",
+          "email_version",
+          "approval_token",
+          "approved_at"
+        ],
+        "title": "ApprovalQueueEvent",
+        "type": "object"
+      },
+      "ApprovalResult": {
+        "description": "Response payload returned by `POST /approve`.",
+        "properties": {
+          "already_approved": {
+            "title": "Already Approved",
+            "type": "boolean"
+          },
+          "event": {
+            "$ref": "#/components/schemas/ApprovalQueueEvent"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DAGStatus"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "status",
+          "already_approved",
+          "event"
+        ],
+        "title": "ApprovalResult",
+        "type": "object"
+      },
+      "ApprovalToken": {
+        "description": "Cryptographically signed human approval token required by all R3 tools.",
+        "properties": {
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "email_version": {
+            "title": "Email Version",
+            "type": "integer"
+          },
+          "hmac_signature": {
+            "title": "Hmac Signature",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "resume_version": {
+            "title": "Resume Version",
+            "type": "integer"
+          },
+          "tool_name": {
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "job_id",
+          "contact_id",
+          "resume_version",
+          "email_version",
+          "tool_name",
+          "nonce",
+          "hmac_signature"
+        ],
+        "title": "ApprovalToken",
+        "type": "object"
+      },
+      "ApprovedSelection": {
+        "description": "Exact artifact versions locked in at HITL approval time.",
+        "properties": {
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "email_version": {
+            "title": "Email Version",
+            "type": "integer"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "resume_version": {
+            "title": "Resume Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contact_id",
+          "resume_version",
+          "email_version",
+          "event_id",
+          "nonce"
+        ],
+        "title": "ApprovedSelection",
+        "type": "object"
+      },
+      "BatchJobIngestRequest": {
+        "description": "Input request for ingesting a batch of up to 50 job URLs.",
+        "properties": {
+          "match_threshold": {
+            "default": 65.0,
+            "title": "Match Threshold",
+            "type": "number"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Urls",
+            "type": "array"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "urls"
+        ],
+        "title": "BatchJobIngestRequest",
+        "type": "object"
+      },
+      "BriefVerifierReport": {
+        "description": "Deterministic grounding and safety verification report for a CompanyBrief.",
+        "properties": {
+          "all_claims_cited": {
+            "title": "All Claims Cited",
+            "type": "boolean"
+          },
+          "all_urls_grounded": {
+            "title": "All Urls Grounded",
+            "type": "boolean"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "pii_free": {
+            "title": "Pii Free",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passed",
+          "all_claims_cited",
+          "all_urls_grounded",
+          "pii_free"
+        ],
+        "title": "BriefVerifierReport",
+        "type": "object"
+      },
+      "CompanyBrief": {
+        "description": "Typed handoff produced by S6 Company Research Agent and consumed by S7 & S8.",
+        "properties": {
+          "average_fresher_package": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcedClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcedClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "culture_notes": {
+            "items": {
+              "$ref": "#/components/schemas/SourcedClaim"
+            },
+            "title": "Culture Notes",
+            "type": "array"
+          },
+          "from_cache": {
+            "default": false,
+            "title": "From Cache",
+            "type": "boolean"
+          },
+          "normalized_company": {
+            "title": "Normalized Company",
+            "type": "string"
+          },
+          "recent_news": {
+            "items": {
+              "$ref": "#/components/schemas/SourcedClaim"
+            },
+            "title": "Recent News",
+            "type": "array"
+          },
+          "role_context": {
+            "default": "",
+            "title": "Role Context",
+            "type": "string"
+          },
+          "search_queries_used": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Search Queries Used",
+            "type": "array"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Urls",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CompanyBriefStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tech_stack": {
+            "items": {
+              "$ref": "#/components/schemas/SourcedClaim"
+            },
+            "title": "Tech Stack",
+            "type": "array"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourcedClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verifier_report": {
+            "$ref": "#/components/schemas/BriefVerifierReport"
+          }
+        },
+        "required": [
+          "company",
+          "normalized_company",
+          "status",
+          "summary",
+          "verifier_report"
+        ],
+        "title": "CompanyBrief",
+        "type": "object"
+      },
+      "CompanyBriefStatus": {
+        "description": "Research outcome status for a CompanyBrief.",
+        "enum": [
+          "found",
+          "no_data"
+        ],
+        "title": "CompanyBriefStatus",
+        "type": "string"
+      },
+      "CompanyResearchRequest": {
+        "description": "Input payload for running S6 Company Research Agent.",
+        "properties": {
+          "company": {
+            "minLength": 1,
+            "title": "Company",
+            "type": "string"
+          },
+          "force_refresh": {
+            "default": false,
+            "title": "Force Refresh",
+            "type": "boolean"
+          },
+          "role_context": {
+            "default": "",
+            "title": "Role Context",
+            "type": "string"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          }
+        },
+        "required": [
+          "company"
+        ],
+        "title": "CompanyResearchRequest",
+        "type": "object"
+      },
+      "Contact": {
+        "description": "Verified, deduplicated contact entity ready for outreach drafting.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "contact_role": {
+            "$ref": "#/components/schemas/ContactRole"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previously_contacted": {
+            "default": false,
+            "title": "Previously Contacted",
+            "type": "boolean"
+          },
+          "profile_url": {
+            "title": "Profile Url",
+            "type": "string"
+          },
+          "relevance_reason": {
+            "title": "Relevance Reason",
+            "type": "string"
+          },
+          "relevance_score": {
+            "title": "Relevance Score",
+            "type": "number"
+          },
+          "role_title": {
+            "title": "Role Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact_id",
+          "name",
+          "role_title",
+          "company",
+          "contact_role",
+          "profile_url",
+          "relevance_score",
+          "relevance_reason"
+        ],
+        "title": "Contact",
+        "type": "object"
+      },
+      "ContactList": {
+        "description": "Typed handoff artifact produced by S5 Networker Agent.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            },
+            "title": "Contacts",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "search_query_used": {
+            "default": "",
+            "title": "Search Query Used",
+            "type": "string"
+          },
+          "target_role": {
+            "title": "Target Role",
+            "type": "string"
+          },
+          "total_found": {
+            "default": 0,
+            "title": "Total Found",
+            "type": "integer"
+          },
+          "uncontacted_count": {
+            "default": 0,
+            "title": "Uncontacted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "company",
+          "target_role"
+        ],
+        "title": "ContactList",
+        "type": "object"
+      },
+      "ContactRole": {
+        "description": "Categorized role of a discovered contact relative to the target job.",
+        "enum": [
+          "hiring_manager",
+          "recruiter",
+          "team_lead",
+          "peer",
+          "other"
+        ],
+        "title": "ContactRole",
+        "type": "string"
+      },
+      "CreateEmailRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/email/{contact_id}`.",
+        "properties": {
+          "handoff": {
+            "$ref": "#/components/schemas/EmailHandoff"
+          },
+          "pinned_instructions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned Instructions",
+            "type": "array"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handoff"
+        ],
+        "title": "CreateEmailRequest",
+        "type": "object"
+      },
+      "CreateResumeRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/resume`.",
+        "properties": {
+          "job_spec": {
+            "$ref": "#/components/schemas/JobSpec"
+          },
+          "pinned_instructions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned Instructions",
+            "type": "array"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_spec"
+        ],
+        "title": "CreateResumeRequest",
+        "type": "object"
+      },
+      "DAGProgressEvent": {
+        "description": "Single ordered lifecycle event emitted during an S8/S9 DAG execution.",
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "thread_id",
+          "stage",
+          "status",
+          "message",
+          "timestamp"
+        ],
+        "title": "DAGProgressEvent",
+        "type": "object"
+      },
+      "DAGRunCheckpoint": {
+        "description": "Persisted checkpoint stored in `ThreadStore` (`/thread_id`) at the HITL gate.",
+        "properties": {
+          "approved_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalQueueEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approved_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovedSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branch_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Branch Errors",
+            "type": "object"
+          },
+          "company_brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanyBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contact_list": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactList"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobIngestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress_events": {
+            "items": {
+              "$ref": "#/components/schemas/DAGProgressEvent"
+            },
+            "title": "Progress Events",
+            "type": "array"
+          },
+          "resume_artifact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeArtifact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_contact_id": {
+            "default": "",
+            "title": "Selected Contact Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DAGStatus"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "used_nonces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Used Nonces",
+            "type": "array"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "user_id",
+          "job_id",
+          "status"
+        ],
+        "title": "DAGRunCheckpoint",
+        "type": "object"
+      },
+      "DAGRunRequest": {
+        "description": "Input request to execute the full S8 multi-agent application DAG.",
+        "properties": {
+          "email_pinned_instructions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Email Pinned Instructions",
+            "type": "array"
+          },
+          "raw_html_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Html Override"
+          },
+          "resume_pinned_instructions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resume Pinned Instructions",
+            "type": "array"
+          },
+          "top_n_contacts": {
+            "default": 3,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Top N Contacts",
+            "type": "integer"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "DAGRunRequest",
+        "type": "object"
+      },
+      "DAGStatus": {
+        "description": "Lifecycle status of an orchestrated application DAG thread.",
+        "enum": [
+          "DUPLICATE",
+          "REJECTED_NON_JOB",
+          "FAILED",
+          "AWAITING_APPROVAL",
+          "APPROVED"
+        ],
+        "title": "DAGStatus",
+        "type": "string"
+      },
+      "EmailDraft": {
+        "description": "Typed handoff artifact produced by S7 Email Agent and consumed by S8 HITL gate.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "escalated": {
+            "default": false,
+            "title": "Escalated",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "template_id_used": {
+            "default": "",
+            "title": "Template Id Used",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "verifier_report": {
+            "$ref": "#/components/schemas/EmailVerifierReport"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "job_id",
+          "user_id",
+          "contact_id",
+          "subject",
+          "body",
+          "verifier_report"
+        ],
+        "title": "EmailDraft",
+        "type": "object"
+      },
+      "EmailHandoff": {
+        "description": "Read-only typed handoff combining JobContext, Resume summary, Contact, and CompanyBrief.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_brief_summary": {
+            "default": "",
+            "title": "Company Brief Summary",
+            "type": "string"
+          },
+          "company_highlights": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Company Highlights",
+            "type": "array"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "contact_name": {
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_role": {
+            "default": "hiring_manager",
+            "title": "Contact Role",
+            "type": "string"
+          },
+          "contact_role_title": {
+            "default": "",
+            "title": "Contact Role Title",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_title": {
+            "title": "Job Title",
+            "type": "string"
+          },
+          "resume_highlights": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resume Highlights",
+            "type": "array"
+          },
+          "resume_summary": {
+            "title": "Resume Summary",
+            "type": "string"
+          },
+          "sender_name": {
+            "default": "Candidate",
+            "title": "Sender Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_title",
+          "company",
+          "contact_id",
+          "contact_name",
+          "resume_summary"
+        ],
+        "title": "EmailHandoff",
+        "type": "object"
+      },
+      "EmailRefineResult": {
+        "description": "Response payload for conversational email refinement, revert, or compare.",
+        "properties": {
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "diff_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff Text"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "escalated": {
+            "default": false,
+            "title": "Escalated",
+            "type": "boolean"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/EmailRefinementIntent"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "verifier_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailVerifierReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session_id",
+          "intent",
+          "reply",
+          "current_version"
+        ],
+        "title": "EmailRefineResult",
+        "type": "object"
+      },
+      "EmailRefinementIntent": {
+        "description": "Intent classification for a conversational email refinement turn.",
+        "enum": [
+          "edit",
+          "question",
+          "revert",
+          "compare",
+          "approve"
+        ],
+        "title": "EmailRefinementIntent",
+        "type": "string"
+      },
+      "EmailVerifierReport": {
+        "description": "Deterministic heuristic verification report for an outreach email draft.",
+        "properties": {
+          "grounded_in_handoff": {
+            "title": "Grounded In Handoff",
+            "type": "boolean"
+          },
+          "has_clear_cta": {
+            "title": "Has Clear Cta",
+            "type": "boolean"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "pii_free": {
+            "title": "Pii Free",
+            "type": "boolean"
+          },
+          "pinned_respected": {
+            "title": "Pinned Respected",
+            "type": "boolean"
+          },
+          "subject_present": {
+            "title": "Subject Present",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          },
+          "word_count_ok": {
+            "title": "Word Count Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "passed",
+          "subject_present",
+          "word_count",
+          "word_count_ok",
+          "has_clear_cta",
+          "pii_free",
+          "grounded_in_handoff",
+          "pinned_respected"
+        ],
+        "title": "EmailVerifierReport",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JobIngestRequest": {
+        "description": "Input request for ingesting a single job posting.",
+        "properties": {
+          "match_threshold": {
+            "default": 65.0,
+            "title": "Match Threshold",
+            "type": "number"
+          },
+          "raw_html_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Html Override"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "JobIngestRequest",
+        "type": "object"
+      },
+      "JobIngestResult": {
+        "description": "Output response for a single job ingestion run.",
+        "properties": {
+          "error_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Reason"
+          },
+          "from_global_cache": {
+            "default": false,
+            "title": "From Global Cache",
+            "type": "boolean"
+          },
+          "job_hash": {
+            "title": "Job Hash",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_score": {
+            "default": 0.0,
+            "title": "Match Score",
+            "type": "number"
+          },
+          "qualified_for_tailoring": {
+            "default": false,
+            "title": "Qualified For Tailoring",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobIngestStatus"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "job_id",
+          "job_hash",
+          "url",
+          "user_id"
+        ],
+        "title": "JobIngestResult",
+        "type": "object"
+      },
+      "JobIngestStatus": {
+        "description": "Outcome status of a job ingestion run.",
+        "enum": [
+          "PARSED",
+          "DUPLICATE",
+          "NON_JOB",
+          "FAILED"
+        ],
+        "title": "JobIngestStatus",
+        "type": "string"
+      },
+      "JobSpec": {
+        "description": "Typed handoff contract produced by S3 Job Finder Agent.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "is_job_posting": {
+            "default": true,
+            "title": "Is Job Posting",
+            "type": "boolean"
+          },
+          "location": {
+            "default": "Remote / Unspecified",
+            "title": "Location",
+            "type": "string"
+          },
+          "nice_to_have_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nice To Have Skills",
+            "type": "array"
+          },
+          "remote_policy": {
+            "$ref": "#/components/schemas/RemotePolicy",
+            "default": "unspecified"
+          },
+          "required_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Skills",
+            "type": "array"
+          },
+          "responsibilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Responsibilities",
+            "type": "array"
+          },
+          "salary_range": {
+            "default": "",
+            "title": "Salary Range",
+            "type": "string"
+          },
+          "seniority": {
+            "$ref": "#/components/schemas/SeniorityLevel",
+            "default": "unspecified"
+          },
+          "source_url": {
+            "default": "",
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "company"
+        ],
+        "title": "JobSpec",
+        "type": "object"
+      },
+      "NetworkerRequest": {
+        "description": "API request payload for `POST /jobs/{job_id}/networker`.",
+        "properties": {
+          "job_spec": {
+            "$ref": "#/components/schemas/JobSpec"
+          },
+          "top_n": {
+            "default": 5,
+            "title": "Top N",
+            "type": "integer"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_spec"
+        ],
+        "title": "NetworkerRequest",
+        "type": "object"
+      },
+      "RefineEmailRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/email/{contact_id}/refine`.",
+        "properties": {
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "RefineEmailRequest",
+        "type": "object"
+      },
+      "RefineResumeRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/resume/refine`.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "user_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Api Key"
+          },
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "RefineResumeRequest",
+        "type": "object"
+      },
+      "RefinementIntent": {
+        "description": "Supported conversational refinement intents.",
+        "enum": [
+          "edit",
+          "question",
+          "revert",
+          "compare",
+          "approve"
+        ],
+        "title": "RefinementIntent",
+        "type": "string"
+      },
+      "RemotePolicy": {
+        "description": "Normalized workplace remote policies.",
+        "enum": [
+          "remote",
+          "hybrid",
+          "onsite",
+          "unspecified"
+        ],
+        "title": "RemotePolicy",
+        "type": "string"
+      },
+      "ResumeArtifact": {
+        "description": "Typed handoff artifact produced by S4 Resume Customizer Agent.",
+        "properties": {
+          "blob_url": {
+            "title": "Blob Url",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ResumeDraftContent"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "markdown_blob_url": {
+            "title": "Markdown Blob Url",
+            "type": "string"
+          },
+          "source_chunk_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Chunk Ids",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "verifier_report": {
+            "$ref": "#/components/schemas/ResumeVerifierReport"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "job_id",
+          "user_id",
+          "blob_url",
+          "markdown_blob_url",
+          "summary",
+          "source_chunk_ids",
+          "draft",
+          "verifier_report"
+        ],
+        "title": "ResumeArtifact",
+        "type": "object"
+      },
+      "ResumeBullet": {
+        "description": "Single tailored resume bullet backed by one or more master CV chunk IDs.",
+        "properties": {
+          "source_chunk_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Source Chunk Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "source_chunk_ids"
+        ],
+        "title": "ResumeBullet",
+        "type": "object"
+      },
+      "ResumeDraftContent": {
+        "description": "Structured LLM draft output for a tailored resume.",
+        "properties": {
+          "bullets": {
+            "items": {
+              "$ref": "#/components/schemas/ResumeBullet"
+            },
+            "minItems": 1,
+            "title": "Bullets",
+            "type": "array"
+          },
+          "highlighted_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Highlighted Skills",
+            "type": "array"
+          },
+          "professional_summary": {
+            "title": "Professional Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "professional_summary",
+          "bullets"
+        ],
+        "title": "ResumeDraftContent",
+        "type": "object"
+      },
+      "ResumeRefineResult": {
+        "description": "Response returned by a conversational turn on the S4 Resume Customizer.",
+        "properties": {
+          "artifact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeArtifact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "diff_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff Text"
+          },
+          "intent": {
+            "$ref": "#/components/schemas/RefinementIntent"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "verifier_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeVerifierReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session_id",
+          "intent",
+          "reply",
+          "current_version"
+        ],
+        "title": "ResumeRefineResult",
+        "type": "object"
+      },
+      "ResumeVerifierReport": {
+        "description": "Deterministic truthfulness, citation, one-page, and pinned-constraint report.",
+        "properties": {
+          "checked_bullets": {
+            "title": "Checked Bullets",
+            "type": "integer"
+          },
+          "no_invented_claims": {
+            "title": "No Invented Claims",
+            "type": "boolean"
+          },
+          "one_page_ok": {
+            "title": "One Page Ok",
+            "type": "boolean"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "pii_free": {
+            "title": "Pii Free",
+            "type": "boolean"
+          },
+          "valid_chunk_citations": {
+            "title": "Valid Chunk Citations",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passed",
+          "checked_bullets",
+          "valid_chunk_citations",
+          "no_invented_claims",
+          "one_page_ok",
+          "pii_free"
+        ],
+        "title": "ResumeVerifierReport",
+        "type": "object"
+      },
+      "RevertEmailRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/email/{contact_id}/revert`.",
+        "properties": {
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RevertEmailRequest",
+        "type": "object"
+      },
+      "RevertResumeRequest": {
+        "description": "API request body for `POST /jobs/{job_id}/resume/revert`.",
+        "properties": {
+          "user_id": {
+            "default": "default-user",
+            "title": "User Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RevertResumeRequest",
+        "type": "object"
+      },
+      "SeniorityLevel": {
+        "description": "Normalized seniority levels for job postings.",
+        "enum": [
+          "intern",
+          "junior",
+          "mid",
+          "senior",
+          "staff",
+          "principal",
+          "lead",
+          "unspecified"
+        ],
+        "title": "SeniorityLevel",
+        "type": "string"
+      },
+      "SourcedClaim": {
+        "description": "Single factual claim grounded to a retrieved public source URL.",
+        "properties": {
+          "claim": {
+            "minLength": 1,
+            "title": "Claim",
+            "type": "string"
+          },
+          "source_url": {
+            "minLength": 8,
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "source_url"
+        ],
+        "title": "SourcedClaim",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "MINT Job Hunt AI",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/approve": {
+      "post": {
+        "description": "Verify HMAC-signed HITL approval and publish an event to `ApprovalQueue`.",
+        "operationId": "approve_hitl_gate_approve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Hitl Gate",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Return service liveness status.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/jobs/ingest": {
+      "post": {
+        "description": "Ingest a single job URL or raw HTML snippet through the S3 Job Finder agent.",
+        "operationId": "ingest_job_jobs_ingest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobIngestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/ingest-batch": {
+      "post": {
+        "description": "Ingest a batch of up to 50 job URLs through the S3 Job Finder agent.",
+        "operationId": "ingest_job_batch_jobs_ingest_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchJobIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobIngestResult"
+                  },
+                  "title": "Response Ingest Job Batch Jobs Ingest Batch Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Job Batch",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/email/{contact_id}": {
+      "post": {
+        "description": "Create initial outreach email draft (version 1) for `(user_id, job_id, contact_id)`.",
+        "operationId": "create_email_endpoint_jobs__job_id__email__contact_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailDraft"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Email Endpoint",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/jobs/{job_id}/email/{contact_id}/refine": {
+      "post": {
+        "description": "Run one conversational refinement turn (edit, question, revert, compare, approve).",
+        "operationId": "refine_email_endpoint_jobs__job_id__email__contact_id__refine_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailRefineResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refine Email Endpoint",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/jobs/{job_id}/email/{contact_id}/revert": {
+      "post": {
+        "description": "Revert the active email draft for `(user_id, job_id, contact_id)` to a previous version.",
+        "operationId": "revert_email_endpoint_jobs__job_id__email__contact_id__revert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevertEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailRefineResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revert Email Endpoint",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/jobs/{job_id}/email/{contact_id}/versions": {
+      "get": {
+        "description": "Return all saved `EmailDraft` versions for `(user_id, job_id, contact_id)`.",
+        "operationId": "list_email_versions_endpoint_jobs__job_id__email__contact_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "title": "Contact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "default": "default-user",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EmailDraft"
+                  },
+                  "title": "Response List Email Versions Endpoint Jobs  Job Id  Email  Contact Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Email Versions Endpoint",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/jobs/{job_id}/networker": {
+      "post": {
+        "description": "Discover, rank, and deduplicate professional contacts for `(user_id, job_id)`.",
+        "operationId": "discover_networker_contacts_jobs__job_id__networker_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover Networker Contacts",
+        "tags": [
+          "networker"
+        ]
+      }
+    },
+    "/jobs/{job_id}/research": {
+      "post": {
+        "description": "Research a target company and return a source-grounded `CompanyBrief`.",
+        "operationId": "research_company_jobs__job_id__research_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyResearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyBrief"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Research Company",
+        "tags": [
+          "company_research"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume": {
+      "post": {
+        "description": "Create initial tailored resume (version 1) for `(user_id, job_id)`.",
+        "operationId": "create_resume_endpoint_jobs__job_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateResumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeArtifact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Resume Endpoint",
+        "tags": [
+          "resume"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/refine": {
+      "post": {
+        "description": "Run one conversational refinement turn (`edit`, `question`, `revert`, `compare`).",
+        "operationId": "refine_resume_endpoint_jobs__job_id__resume_refine_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineResumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeRefineResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refine Resume Endpoint",
+        "tags": [
+          "resume"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/revert": {
+      "post": {
+        "description": "Revert the active resume for `(user_id, job_id)` to a previous version (0 LLM calls).",
+        "operationId": "revert_resume_endpoint_jobs__job_id__resume_revert_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevertResumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeRefineResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revert Resume Endpoint",
+        "tags": [
+          "resume"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/versions": {
+      "get": {
+        "description": "Return all saved `ResumeArtifact` versions for `(user_id, job_id)`.",
+        "operationId": "list_resume_versions_endpoint_jobs__job_id__resume_versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "default": "default-user",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ResumeArtifact"
+                  },
+                  "title": "Response List Resume Versions Endpoint Jobs  Job Id  Resume Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Resume Versions Endpoint",
+        "tags": [
+          "resume"
+        ]
+      }
+    },
+    "/runs": {
+      "post": {
+        "description": "Execute S3 -> (S5 || S4 || S6) -> S7 and pause at HITL `AWAITING_APPROVAL`.",
+        "operationId": "start_dag_run_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DAGRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DAGRunCheckpoint"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Dag Run",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/runs/stream": {
+      "post": {
+        "description": "Execute the full DAG while streaming ordered SSE `progress` frames and final `checkpoint`.",
+        "operationId": "stream_dag_run_runs_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DAGRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Dag Run",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/runs/{thread_id}": {
+      "get": {
+        "description": "Fetch a persisted DAG thread checkpoint from `ThreadStore`.",
+        "operationId": "get_dag_run_runs__thread_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DAGRunCheckpoint"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dag Run",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/runs/{thread_id}/approval-challenge": {
+      "post": {
+        "description": "Sign a version-locked HITL `ApprovalPayload` server-side (secret never leaves backend).",
+        "operationId": "create_approval_challenge_runs__thread_id__approval_challenge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalChallengeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalPayload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Approval Challenge",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/runs/{thread_id}/events": {
+      "get": {
+        "description": "Replay ordered SSE `progress` events and the latest `checkpoint` for a persisted thread.",
+        "operationId": "replay_dag_run_events_runs__thread_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replay Dag Run Events",
+        "tags": [
+          "dag-hitl"
+        ]
+      }
+    },
+    "/version": {
+      "get": {
+        "description": "Return deployed git SHA and environment name.",
+        "operationId": "version_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Version Version Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Version"
+      }
+    }
+  }
+}

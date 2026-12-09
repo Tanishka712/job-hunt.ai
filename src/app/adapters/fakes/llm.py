@@ -112,8 +112,8 @@ class MockAgentLLM:
 
         # 1. IntentClassification (Resume S4 & Email S7)
         if '"intent"' in prompt and '"pinned_instruction_to_add"' in prompt:
-            user_msg_m = re.search(r'User message:\s*"([^"]+)"', prompt)
-            user_msg = user_msg_m.group(1) if user_msg_m else prompt
+            user_msg_m = re.search(r'User message:\s*"?([^\n"]+)"?', prompt)
+            user_msg = user_msg_m.group(1) if user_msg_m else ""
             lower_msg = user_msg.lower()
             intent = "edit"
             target_v: int | None = None

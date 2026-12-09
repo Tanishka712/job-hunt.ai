@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MINT Job Hunt AI — HITL Approval Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <div>
+        <h1>MINT Job Hunt AI</h1>
+        <p class="subtitle">Multi-Agent Application Pipeline · Human-in-the-Loop Gate</p>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <label class="field-inline">
+        <span>API Base</span>
+        <input id="api-base" type="text" value="http://127.0.0.1:8000" />
+      </label>
+      <label class="field-inline">
+        <span>User ID</span>
+        <input id="user-id" type="text" value="tanishka" />
+      </label>
+      <label class="field-inline">
+        <span>BYOK Groq Key</span>
+        <input id="byok-key" type="password" placeholder="Optional (session only)" autocomplete="off" />
+      </label>
+      <span id="health-badge" class="badge badge-muted">Checking API...</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Column: Job Launch & Live SSE Stepper -->
+    <section class="panel launch-panel">
+      <h2>1. Ingest Job &amp; Stream DAG</h2>
+      <p class="hint">Paste a job URL or raw job description to run S3 → (S4 ‖ S5 ‖ S6) → S7 in parallel.</p>
+      <div class="stack">
+        <label>
+          <span>Job URL</span>
+          <input id="job-url" type="url" placeholder="https://company.com/careers/ai-engineer" value="https://jobs.example.com/agentic-ai" />
+        </label>
+        <label>
+          <span>Optional Raw JD / HTML Snippet</span>
+          <textarea id="job-html" rows="5" placeholder="Paste job description text or HTML (leave blank to scrape URL)..."></textarea>
+        </label>
+        <button id="run-dag-btn" class="btn btn-primary">Run Full DAG (Live SSE)</button>
+      </div>
+
+      <div class="sse-section">
+        <div class="section-header">
+          <h3>Live SSE Progress</h3>
+          <span id="dag-status-pill" class="badge badge-muted">IDLE</span>
+        </div>
+        <ol id="sse-log" class="sse-log">
+          <li class="empty">Waiting for DAG run...</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Right Column: Tabbed Artifact Review & Isolated Refine Chats -->
+    <section class="panel workspace-panel">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview">Job &amp; Company Brief</button>
+        <button class="tab" data-tab="contacts">Contacts (S5)</button>
+        <button class="tab" data-tab="resume">Resume Studio (S4)</button>
+        <button class="tab" data-tab="email">Email Studio (S7)</button>
+      </div>
+
+      <!-- Tab 1: Job & Company Brief -->
+      <div id="tab-overview" class="tab-pane active">
+        <div id="job-summary-card" class="card empty-card">Run a job to view parsed JobSpec, CV match score, and grounded CompanyBrief.</div>
+        <div id="company-brief-card" class="card hidden"></div>
+      </div>
+
+      <!-- Tab 2: Contacts -->
+      <div id="tab-contacts" class="tab-pane">
+        <div id="contacts-list" class="card empty-card">No contacts discovered yet.</div>
+      </div>
+
+      <!-- Tab 3: Isolated S4 Resume Studio -->
+      <div id="tab-resume" class="tab-pane">
+        <div class="studio-grid">
+          <div class="card">
+            <div class="section-header">
+              <h3>Tailored Resume Draft</h3>
+              <div class="version-bar">
+                <select id="resume-version-select"></select>
+                <button id="resume-revert-btn" class="btn btn-secondary btn-sm">Revert</button>
+              </div>
+            </div>
+            <div id="resume-preview" class="artifact-body">Run DAG to generate Resume v1.</div>
+          </div>
+          <div class="card chat-card" id="resume-chat">
+            <h3>Resume Refine Chat (Isolated S4 Memory)</h3>
+            <div id="resume-chat-log" class="chat-log"></div>
+            <div class="chat-input-row">
+              <input id="resume-chat-input" type="text" placeholder="e.g. Emphasize LangGraph and never mention Creo" />
+              <button id="resume-chat-send" class="btn btn-primary btn-sm">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Isolated S7 Email Studio -->
+      <div id="tab-email" class="tab-pane">
+        <div class="studio-grid">
+          <div class="card">
+            <div class="section-header">
+              <h3>Outreach Email Draft (&lt;150 words)</h3>
+              <div class="version-bar">
+                <select id="email-version-select"></select>
+                <button id="email-revert-btn" class="btn btn-secondary btn-sm">Revert</button>
+              </div>
+            </div>
+            <div id="email-preview" class="artifact-body">Run DAG to generate Email v1.</div>
+          </div>
+          <div class="card chat-card" id="email-chat">
+            <h3>Email Refine Chat (Isolated S7 Memory)</h3>
+            <div id="email-chat-log" class="chat-log"></div>
+            <div class="chat-input-row">
+              <input id="email-chat-input" type="text" placeholder="e.g. Make it warmer and under 90 words" />
+              <button id="email-chat-send" class="btn btn-primary btn-sm">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sticky HITL Approval Bar -->
+  <footer class="hitl-bar">
+    <div class="hitl-meta">
+      <span><strong>Thread:</strong> <code id="hitl-thread">—</code></span>
+      <span><strong>Contact:</strong> <code id="hitl-contact">—</code></span>
+      <span><strong>Resume:</strong> <code id="hitl-resume-v">—</code></span>
+      <span><strong>Email:</strong> <code id="hitl-email-v">—</code></span>
+    </div>
+    <div class="hitl-actions">
+      <span id="hitl-result" class="hitl-result"></span>
+      <button id="approve-btn" class="btn btn-approve" disabled>Sign &amp; Approve for Worker Queue</button>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
